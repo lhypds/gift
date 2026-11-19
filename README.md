@@ -297,12 +297,25 @@ of the same name, and either shadows a function of the same name; a
 built-in such as `list` or `run` still wins over a script of that name with
 plain `gift`, so reach that script with `gift run list`.
 
+The `.gift/` folders up to two levels below the current directory are searched
+too — `app/.gift/build.sh` and `work/app/.gift/build.sh` — so the scripts of
+every project are on offer from the folder that holds them. They are listed
+after the current folder's own, and each runs in its own project folder (the
+one holding its `.gift/`). Hidden folders and `node_modules` are not searched.
+
+Every script is listed with its path in brackets after the name; gift's own
+functions are listed by name alone. Two projects may each have a `build`: both
+are listed, and `gift build` brings up a menu of the two.
+
 When the name or prefix you type matches more than one entry — `gift b` with
 both `.gift/build.sh` and `.gift/bump.sh` — a menu of just those comes up to
 choose from.
 
 ```
-> build
+> build (.gift/build.sh)
+  build (app/.gift/build.sh)
+  deploy (work/app/.gift/deploy.sh)
+  notes (~/.gift/notes.sh)
   repo-master
   ...
 ```

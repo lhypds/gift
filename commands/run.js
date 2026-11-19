@@ -33,13 +33,15 @@ function interpreterFor(entry) {
 /**
  * Run a function and resolve with its exit code. The child inherits stdio and
  * the user's working directory — functions like `pull-repos` act on
- * the directory the user is standing in.
+ * the directory the user is standing in. A script found in a .gift folder
+ * below that directory names its own instead (`fn.cwd`): its project folder,
+ * where it would have been run from.
  */
 function runFunction(fn, args = []) {
     const [file, prefixArgs] = interpreterFor(fn.entry);
 
     const child = spawn(file, [...prefixArgs, ...args], {
-        cwd: process.cwd(),
+        cwd: fn.cwd || process.cwd(),
         stdio: 'inherit',
         env: {
             ...process.env,

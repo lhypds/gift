@@ -2,7 +2,8 @@
 //
 // Usage: gift <function> [args...]
 //
-// <function> is a script in the current folder's .gift/ or in ~/.gift, the name of a folder
+// <function> is a script in the current folder's .gift/, in a .gift/ up to two
+// folders below it, or in ~/.gift, the name of a folder
 // in functions/ — or a built-in command such as `serve`, `create`, `delete` and
 // `log` — or a prefix of any of them. `gift pull` runs pull-repos, `gift se`
 // runs serve, `gift build` runs .gift/build.sh. A prefix that matches more than
@@ -28,7 +29,7 @@ const listHooks = require('./commands/list.js');
 const log = require('./commands/log.js');
 const status = require('./commands/status.js');
 const update = require('./commands/update.js');
-const { pick, choose } = require('./utils/pick.js');
+const { pick, choose, label } = require('./utils/pick.js');
 const { runFunction } = require('./commands/run.js');
 // `serve`, `restart` and `stop` are root scripts rather than function folders, so
 // service.js names them; `gift update` restarts a running server through the same
@@ -144,11 +145,11 @@ function resolved(entry) {
 
 /**
  * Resolve a token typed by the user. Built-ins, the current folder's .gift/
- * scripts, those in ~/.gift and the function folders share one namespace: an
- * exact name wins — a built-in first, so `gift run` and `gift help` always mean
- * themselves, then a .gift/ script, then a ~/.gift one, then a function —
- * otherwise any
- * unique prefix of any of them does.
+ * scripts, those up to two folders below it, those in ~/.gift and the function
+ * folders share one namespace: an exact name wins — a built-in first, so
+ * `gift run` and `gift help` always mean themselves, then a .gift/ script, then
+ * one from below, then a ~/.gift one, then a function — otherwise any unique
+ * prefix of any of them does.
  *
  * @returns {{status: 'ok', fn: object} | {status: 'ok', builtin: string}
  *          | {status: 'unknown'} | {status: 'ambiguous', matches: object[]}}
@@ -158,8 +159,11 @@ function resolveToken(token) {
     if (BUILTINS[token]) return { status: 'ok', builtin: token };
 
     const available = functions.runnable();
-    const exact = available.find((f) => f.name === token);
-    if (exact) return { status: 'ok', fn: exact };
+    // An exact name may still name several scripts: the .gift folders below
+    // the current one are all on offer, and two projects may each have a `build`.
+    const exact = available.filter((f) => f.name === token);
+    if (exact.length === 1) return { status: 'ok', fn: exact[0] };
+    if (exact.length > 1) return { status: 'ambiguous', matches: exact };
 
     // No exact name, so gather the prefix matches from every namespace before
     // deciding. They have to be counted together: `r` starts the function
@@ -237,8 +241,8 @@ function printTriggerHelp(trigger) {
 function reportResolveFailure(token, result) {
     if (result.status === 'ambiguous') {
         console.error(`gift: '${token}' matches more than one function:`);
-        for (const match of result.matches) console.error(`  ${match.name}`);
-        console.error('Type more of the name to pick one.');
+        for (const match of result.matches) console.error(`  ${label(match)}`);
+        console.error('Type more of the name to pick one, or give `gift run` the path in brackets.');
         return 2;
     }
     console.error(`gift: unknown function '${token}'`);

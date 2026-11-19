@@ -120,9 +120,12 @@ const LOCAL_DIR = '.gift';
  */
 const LOCAL_EXTENSIONS = process.platform === 'win32' ? ['.bat', '.cmd', '.js'] : ['.sh', '.js'];
 
-/** The scripts in `<base>/.gift`, one per name, by name. */
-function local(base = process.cwd()) {
-    const dir = path.join(base, LOCAL_DIR);
+/**
+ * The scripts in one .gift folder, one per name, by name. `show` turns a
+ * script's path into the one printed after its name in the menu, and `cwd` is
+ * the folder the script runs in when that is not the user's own.
+ */
+function scripts(dir, show, cwd) {
     let entries;
     try {
         entries = fs.readdirSync(dir, { withFileTypes: true });
@@ -141,9 +144,62 @@ function local(base = process.cwd()) {
         const name = path.basename(entry.name, ext);
         const held = byName.get(name);
         if (held && held.rank <= rank) continue;
-        byName.set(name, { rank, fn: { name, dir, entry: path.join(dir, entry.name), description: '' } });
+
+        const file = path.join(dir, entry.name);
+        const fn = { name, dir, entry: file, description: '', path: show(file) };
+        if (cwd) fn.cwd = cwd;
+        byName.set(name, { rank, fn });
     }
     return [...byName.values()].map((held) => held.fn).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** The scripts in `<base>/.gift`, one per name, by name. */
+function local(base = process.cwd()) {
+    return scripts(path.join(base, LOCAL_DIR), (file) => path.relative(base, file));
+}
+
+/** How far below the current folder `gift run` looks for more .gift folders. */
+const NESTED_DEPTH = 2;
+
+/** Folders never worth looking inside for a project's .gift. */
+const SKIPPED_DIRS = new Set(['node_modules']);
+
+/**
+ * The scripts in the .gift folders up to two levels below `<base>` —
+ * `<base>/app/.gift` and `<base>/work/app/.gift` — the nearer folders first and
+ * each level by path. Standing above a set of projects, their scripts are all
+ * on offer. Each one runs in its own project folder, the one holding its .gift,
+ * as it would when run from there. Hidden folders and node_modules are not
+ * looked into.
+ */
+function nested(base = process.cwd()) {
+    const found = [];
+    let level = [base];
+    for (let depth = 1; depth <= NESTED_DEPTH; depth++) {
+        const next = [];
+        for (const parent of level) {
+            let entries;
+            try {
+                entries = fs.readdirSync(parent, { withFileTypes: true });
+            } catch {
+                continue; // unreadable, or gone since it was listed
+            }
+            for (const entry of entries) {
+                if (!entry.isDirectory() || entry.name.startsWith('.') || SKIPPED_DIRS.has(entry.name)) continue;
+                next.push(path.join(parent, entry.name));
+            }
+        }
+        next.sort((a, b) => a.localeCompare(b));
+
+        for (const project of next) {
+            const dir = path.join(project, LOCAL_DIR);
+            const here = scripts(dir, (file) => path.relative(base, file), project);
+            // gift's own install folder holds setup.sh and the like, not scripts of the user's.
+            if (here.length > 0 && !sameDir(dir, ROOT)) found.push(...here);
+        }
+        level = next;
+    }
+    return found;
 }
 
 /** Two paths that name the same folder, symlinks resolved. */
@@ -165,23 +221,42 @@ function home(cwd = process.cwd()) {
     const base = os.homedir();
     if (sameDir(base, cwd)) return [];
     if (sameDir(path.join(base, LOCAL_DIR), ROOT)) return [];
-    return local(base);
+    return scripts(path.join(base, LOCAL_DIR), (file) => path.join('~', path.relative(base, file)));
 }
 
 /**
  * What `gift run` offers: the current folder's .gift scripts first, then those
- * in ~/.gift, then the function folders. An earlier one shadows a later one of
- * the same name.
+ * in the .gift folders up to two levels below it, then those in ~/.gift, then
+ * the function folders. An earlier one shadows a later one of the same name —
+ * except that the scripts found below the current folder do not shadow each
+ * other: two projects may each have a `build`, and both are offered, told
+ * apart by their paths.
  */
 function runnable(cwd = process.cwd()) {
     const found = [];
     const taken = new Set();
-    for (const fn of [...local(cwd), ...home(cwd), ...list()]) {
-        if (taken.has(fn.name)) continue;
-        taken.add(fn.name);
+    const entries = new Set();
+    const add = (fn) => {
         found.push(fn);
+        entries.add(fn.entry);
+    };
+
+    for (const fn of local(cwd)) {
+        add(fn);
+        taken.add(fn.name);
+    }
+
+    const below = nested(cwd).filter((fn) => !taken.has(fn.name));
+    for (const fn of below) add(fn);
+    for (const fn of below) taken.add(fn.name);
+
+    for (const fn of [...home(cwd), ...list()]) {
+        // Standing above home, ~/.gift has already been found on the way down.
+        if (taken.has(fn.name) || entries.has(fn.entry)) continue;
+        taken.add(fn.name);
+        add(fn);
     }
     return found;
 }
 
-module.exports = { ROOT, list, local, home, runnable };
+module.exports = { ROOT, list, local, nested, home, runnable };

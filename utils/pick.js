@@ -11,16 +11,27 @@ const readline = require('node:readline');
 const functions = require('../functions.js');
 
 /**
+ * A function as the menu names it: a .gift script is followed by its path in
+ * brackets — `build (app/.gift/build.sh)` — and a function of gift's own is
+ * just its name.
+ */
+function label(fn) {
+    return fn.path ? `${fn.name} (${fn.path})` : fn.name;
+}
+
+/**
  * One line per function: the cursor and the name. `cursor` is the row the keys
  * are on, or -1 when nothing is pointing at anything.
  */
 function menuLines(available, cursor = -1) {
-    return available.map((fn, index) => `${index === cursor ? '>' : ' '} ${fn.name}`);
+    return available.map((fn, index) => `${index === cursor ? '>' : ' '} ${label(fn)}`);
 }
 
 /**
  * Turn what the user typed into a choice: a name, or enough of one — the same
- * rule as `gift <function>`. An empty answer, `q` or `quit` backs out.
+ * rule as `gift <function>` — or a script's path as the menu prints it, which
+ * settles it when two projects' scripts share a name. An empty answer, `q` or
+ * `quit` backs out.
  *
  * @returns {{status: 'ok', fn: object} | {status: 'cancelled'}
  *          | {status: 'ambiguous', matches: object[], message: string}
@@ -30,14 +41,17 @@ function choose(answer, available) {
     const token = String(answer).trim();
     if (token === '' || token === 'q' || token === 'quit') return { status: 'cancelled' };
 
-    const byName = available.find((f) => f.name === token);
-    if (byName) return { status: 'ok', fn: byName };
+    const byPath = available.find((f) => f.path === token);
+    if (byPath) return { status: 'ok', fn: byPath };
 
-    const matches = available.filter((f) => f.name.startsWith(token));
+    // An exact name wins over a longer one it starts, but it may still name
+    // several scripts, one to a project.
+    const exact = available.filter((f) => f.name === token);
+    const matches = exact.length > 0 ? exact : available.filter((f) => f.name.startsWith(token));
     if (matches.length === 1) return { status: 'ok', fn: matches[0] };
     if (matches.length > 1) {
-        const names = matches.map((m) => m.name).join(', ');
-        return { status: 'ambiguous', matches, message: `'${token}' matches ${names} — type more of the name.` };
+        const names = matches.map(label).join(', ');
+        return { status: 'ambiguous', matches, message: `'${token}' matches ${names} — type more of the name, or a path.` };
     }
     return { status: 'invalid', message: `No function called '${token}'.` };
 }
@@ -195,7 +209,7 @@ async function prompt(available) {
     console.log('');
 
     for (;;) {
-        const answer = await ask('Choose a function by name, or q to quit: ');
+        const answer = await ask('Choose a function by name or path, or q to quit: ');
         if (answer === null) return { status: 'cancelled' };
 
         const choice = choose(answer, offered);
@@ -238,4 +252,4 @@ async function pick(available = functions.runnable()) {
 }
 
 // `ask` is shared with `gift create`, which asks for a hook's fields one at a time.
-module.exports = { pick, ask, choose, menuLines, decode };
+module.exports = { pick, ask, choose, label, menuLines, decode };
