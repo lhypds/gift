@@ -291,7 +291,8 @@ the function itself — `gift run repo --once`.
 `gift run` also picks up the scripts in a `.gift/` folder in the current
 directory and lists them first, named after the file: `.gift/build.sh` (or
 `.gift/build.bat` on Windows, or `.gift/build.js` anywhere) is `gift run build`,
-or just `gift build`. Scripts in `~/.gift` work the same way from any folder
+or just `gift build`. On Windows a `.sh` is picked up too and run with `bash`,
+though a `.bat`, `.cmd` or `.js` of the same name comes first. Scripts in `~/.gift` work the same way from any folder
 and are listed after the project's. A project script shadows a `~/.gift` script
 of the same name, and either shadows a function of the same name; a
 built-in such as `list` or `run` still wins over a script of that name with

@@ -116,9 +116,10 @@ const LOCAL_DIR = '.gift';
 /**
  * Script extensions `gift run` picks up from a project's .gift folder, the
  * platform's own shell first: with both build.bat and build.sh there, Windows
- * runs the one and everywhere else the other.
+ * runs the one and everywhere else the other. A .sh alone still runs on
+ * Windows, through the bash on PATH (Git Bash, WSL).
  */
-const LOCAL_EXTENSIONS = process.platform === 'win32' ? ['.bat', '.cmd', '.js'] : ['.sh', '.js'];
+const LOCAL_EXTENSIONS = process.platform === 'win32' ? ['.bat', '.cmd', '.js', '.sh'] : ['.sh', '.js'];
 
 /**
  * The scripts in one .gift folder, one per name, by name. `show` turns a
