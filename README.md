@@ -310,7 +310,9 @@ are listed, and `gift build` brings up a menu of the two.
 
 When the name or prefix you type matches more than one entry — `gift b` with
 both `.gift/build.sh` and `.gift/bump.sh` — a menu of just those comes up to
-choose from.
+choose from. Built-in commands (`delete`, `serve`, `list` …) are never
+abbreviated: they run only when typed in full, so `gift de` does not run
+`gift delete`.
 
 ```
 > build (.gift/build.sh)

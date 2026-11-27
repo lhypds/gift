@@ -5,8 +5,9 @@
 // <function> is a script in the current folder's .gift/, in a .gift/ up to two
 // folders below it, or in ~/.gift, the name of a folder
 // in functions/ — or a built-in command such as `serve`, `create`, `delete` and
-// `log` — or a prefix of any of them. `gift pull` runs pull-repos, `gift se`
-// runs serve, `gift build` runs .gift/build.sh. A prefix that matches more than
+// `log` — or a prefix of a script or function (built-ins must be typed in
+// full). `gift pull` runs pull-repos, `gift serve` runs serve, `gift build`
+// runs .gift/build.sh. A prefix that matches more than
 // one name brings up a menu of just those. Everything after the name is
 // forwarded to its entry script untouched. `gift run` asks instead: it prints
 // the function list, with the scripts in .gift/ and ~/.gift on top, and runs whichever one
@@ -149,7 +150,7 @@ function resolved(entry) {
  * folders share one namespace: an exact name wins — a built-in first, so
  * `gift run` and `gift help` always mean themselves, then a .gift/ script, then
  * one from below, then a ~/.gift one, then a function — otherwise any unique
- * prefix of any of them does.
+ * prefix of a script or function does. Built-ins are never abbreviated.
  *
  * @returns {{status: 'ok', fn: object} | {status: 'ok', builtin: string}
  *          | {status: 'unknown'} | {status: 'ambiguous', matches: object[]}}
@@ -165,16 +166,11 @@ function resolveToken(token) {
     if (exact.length === 1) return { status: 'ok', fn: exact[0] };
     if (exact.length > 1) return { status: 'ambiguous', matches: exact };
 
-    // No exact name, so gather the prefix matches from every namespace before
-    // deciding. They have to be counted together: `r` starts the function
-    // repo-master *and* the built-in run, and is unique in neither. The order
-    // is the menu's: .gift/ scripts, ~/.gift scripts, functions, built-ins.
-    const all = [
-        ...available.filter((f) => f.name.startsWith(token)),
-        ...Object.keys(BUILTINS)
-            .filter((name) => name.startsWith(token))
-            .map((name) => SERVICE[name] || { name, builtin: true }),
-    ];
+    // No exact name, so fall back to prefix matches — among the scripts and
+    // functions only. A built-in answers to its full name alone: `gift de`
+    // must never turn into `gift delete`. The order is the menu's: .gift/
+    // scripts, ~/.gift scripts, functions.
+    const all = available.filter((f) => f.name.startsWith(token));
 
     if (all.length === 0) return { status: 'unknown' };
     if (all.length > 1) return { status: 'ambiguous', matches: all };
