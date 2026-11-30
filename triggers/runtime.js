@@ -33,6 +33,21 @@ const HOOK_OUTPUT_LIMIT = 50 * 1024;
 // and a clipboard holding a pasted document would otherwise reach it.
 const INLINE_LIMIT = 4 * 1024;
 
+// Settings that say which server *this* is, under names every other project
+// reads too. They are in this process's environment — PM2 puts PORT there, and
+// loading config.json adds PM2_NAME — and a hook must not inherit them: a
+// deploy script that runs `pm2 delete "$PM2_NAME"` for its own project would
+// stop gift instead, taking the script down with it before it could start
+// anything again, and one that listens on $PORT would ask for gift's port.
+const SERVER_ONLY_ENV = ['PM2_NAME', 'PORT'];
+
+/** The environment a hook's command starts from: this process's, minus what is only about gift. */
+function hookBaseEnv(source = process.env) {
+    const env = { ...source };
+    for (const name of SERVER_ONLY_ENV) delete env[name];
+    return env;
+}
+
 // ------------------------------------------------------------------ events ---
 //
 // Recent events live in memory for fast reads, but are mirrored to disk so
@@ -241,7 +256,7 @@ function createRuntime(options = {}) {
         const cleanUp = () => written.forEach(removeQuietly);
 
         const childEnv = {
-            ...process.env,
+            ...hookBaseEnv(),
             GIFT_HOOK: hook.name,
             GIFT_TRIGGER: event.trigger,
             GIFT_EVENT: event.kind,
@@ -397,6 +412,7 @@ function createRuntime(options = {}) {
 
 module.exports = {
     createRuntime,
+    hookBaseEnv,
     createOutputRecorder,
     pruneStaleEvents,
     loadEvents,
