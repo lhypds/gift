@@ -205,7 +205,13 @@ function createRuntime(options = {}) {
         return event;
     }
 
-    const TONES = { Accepted: 'ready', Ping: 'ready', Rejected: 'warning', Failed: 'warning' };
+    const TONES = {
+        Accepted: 'ready',
+        Completed: 'ready',
+        Ping: 'ready',
+        Rejected: 'warning',
+        Failed: 'warning',
+    };
 
     function finishEvent(event, outcome, detail, extra = {}) {
         if (!event) return;
@@ -216,6 +222,27 @@ function createRuntime(options = {}) {
         persist();
     }
 
+    // 'Accepted' says the hooks were handed the event; what it does not say is
+    // whether they are done. Each run an event is still owed — started, or
+    // queued behind a busy hook — is counted here, and the event moves on to
+    // 'Completed' (or 'Failed', if any run did not exit 0) when the last one
+    // is in. A detached run is not counted: its command owns its own lifetime,
+    // and gift never hears how it ended.
+    const owed = new WeakMap();
+    const owe = (event) => {
+        const tally = owed.get(event) || { count: 0, failed: false };
+        tally.count++;
+        owed.set(event, tally);
+    };
+    const settle = (event, { failed = false, ran = true } = {}) => {
+        const tally = owed.get(event) || { count: 0, failed: false };
+        owed.set(event, tally);
+        if (ran) tally.count = Math.max(0, tally.count - 1);
+        if (failed) tally.failed = true;
+        if (tally.count > 0) return;
+        finishEvent(event, tally.failed ? 'Failed' : 'Completed');
+    };
+
     /**
      * Run one hook's command for one event.
      *
@@ -225,13 +252,21 @@ function createRuntime(options = {}) {
      * `; rm -rf /` is therefore a string like any other: bash does not re-read
      * what a variable expanded to looking for syntax.
      */
-    function fire(hook, event, { env = {}, files = {} } = {}) {
+    function fire(hook, event, { env = {}, files = {}, owed: alreadyOwed = false, covers = [] } = {}) {
         const status = stateOf(hook);
         if (!hook.detach && status.running) {
-            status.pending = { event, env, files };
+            // Only one re-run is kept. The event it replaces is covered by the
+            // same run as this one, and is finished when that run is.
+            const covers = status.pending ? [...status.pending.covers, status.pending.event] : [];
+            owe(event);
+            status.pending = { event, env, files, covers };
             log('info', 'hook busy, queued one re-run', { hook: hook.name, event: event.id });
             return;
         }
+
+        // A queued re-run was counted when it was queued.
+        const counted = alreadyOwed || (!hook.detach && !options.dryRun);
+        if (counted && !alreadyOwed) owe(event);
 
         if (options.dryRun) {
             log('info', 'dry run, not executing', {
@@ -294,6 +329,8 @@ function createRuntime(options = {}) {
                 error: message,
             });
             persist();
+            settle(event, { failed: true, ran: counted });
+            for (const covered of covers) settle(covered, { failed: true });
             return;
         }
 
@@ -319,6 +356,7 @@ function createRuntime(options = {}) {
             child.on('error', (err) => {
                 log('error', `hook failed to start: ${err.message}`, { hook: hook.name, run: hook.run });
                 cleanUp();
+                settle(event, { failed: true, ran: false });
             });
             // The script owns its lifetime now; give it a window to read its files.
             setTimeout(cleanUp, 5 * 60 * 1000).unref();
@@ -341,11 +379,19 @@ function createRuntime(options = {}) {
             status.running = false;
             event.runs.push({ hook: hook.name, startedAt: new Date(startedAt).toISOString(), ...fields });
             persist();
+            const failed = Boolean(fields.error) || fields.exit !== 0;
+            settle(event, { failed });
+            for (const covered of covers) settle(covered, { failed });
 
             const queued = status.pending;
             if (queued) {
                 status.pending = null;
-                fire(hook, queued.event, { env: queued.env, files: queued.files });
+                fire(hook, queued.event, {
+                    env: queued.env,
+                    files: queued.files,
+                    owed: true,
+                    covers: queued.covers,
+                });
             }
         };
 
