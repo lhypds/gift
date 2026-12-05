@@ -66,7 +66,7 @@ Options:
 Keys:
   up/down or k/j   move                  space   add to the selection
   enter            the command menu      /       search the table
-  e                open with code        v       pick a file, open with vim
+  e                open in your editor   v       pick a file, open with vim
   c                commit                d       read the diff
   f                fetch                 p       pull
   P                push                  s       stash the changes

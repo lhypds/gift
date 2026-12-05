@@ -180,7 +180,7 @@ row as well. The commands are:
 | Command               | Key     | Runs                                                                                 |
 |-----------------------|---------|--------------------------------------------------------------------------------------|
 | goto folder           |         | your shell, standing in the main project's folder                                    |
-| open with code        | `e`     | `code <main project>`                                                                |
+| open with code        | `e`     | your editor on the main project — `code` unless set otherwise, see below             |
 | open with vim         | `v`     | `fzf` in the main project, and then `vim` on the file it printed — see below         |
 | open with claude code |         | `claude` in the main project, with `--add-dir` for each added repository             |
 | open with codex       |         | `codex` in the main project, the same way                                            |
@@ -265,13 +265,26 @@ one:
 | Setting          | Default     | What it runs                                                                                                                                                                |
 |------------------|-------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `shell_command`  | `$SHELL`    | `goto folder`; `sh` when there is no `$SHELL`                                                                                                                               |
-| `code_command`   | `code`      | `open with code` and the `e` key; `cursor` and `windsurf` take a folder the same way                                                                                        |
+| `code_command`   | see below   | The editor behind the `e` key: `code`, `zed`, `cursor`, `windsurf`, or a terminal editor such as `vim`                                                                      |
+| `code_terminal`  | by name     | `true` runs the `e` editor in this terminal, `false` gives it a window. Unset, vim, nvim, hx, nano, micro and kak run in the terminal                                      |
 | `vim_command`    | `vim`       | `open with vim` and the `v` key; `nvim` and `hx` take a file the same way                                                                                                   |
 | `fzf_command`    | `fzf`       | The picker `open with vim` asks which file with — anything that prints what was picked will do. It lists with `fd` and previews with `bat`, and falls back to git and `cat` |
 | `claude_command` | `claude`    | `open with claude code`                                                                                                                                                     |
 | `codex_command`  | `codex`     | `open with codex`                                                                                                                                                           |
 | `claude_add_dir` | `--add-dir` | How `claude` is told about the repositories added to the main one, once each. `false` opens the main project alone                                                          |
 | `codex_add_dir`  | `--add-dir` | The same for `codex`, for a version that spells the option differently                                                                                                      |
+
+The editor behind `e` belongs to the machine, as config.json does, so each one
+names its own: `"code_command": "zed"` on the Mac, `"code"` on Windows (it is a
+`.cmd` there, and is run through the shell for that reason). Zed is started by
+its `zed` command, which Zed's menu installs ("Install CLI"). With nothing set,
+`e` opens vim where there is no desktop to put a window on — a login over SSH,
+or Linux with no display — and `code` everywhere else. VS Code's own terminal
+counts as a desktop even over Remote-SSH, because `code` opens there.
+
+A terminal editor behind `e` borrows the terminal the way `vim` does, file picker
+first, and the menu row is named for whichever editor it is: `open with zed`,
+`open with vim`.
 
 
 Committing and pushing

@@ -146,11 +146,84 @@ function worktreePath(dir, branch) {
     return path.join(path.dirname(dir), `${path.basename(dir)}-${slug || 'worktree'}`);
 }
 
+/**
+ * Editors that draw in the terminal they are started from rather than opening a
+ * window. One of these behind `e` borrows the terminal the way `v` does, file
+ * picker first. Emacs is not here because it opens a window wherever it can;
+ * `code_terminal` settles any editor this list guesses wrong about.
+ */
+const TERMINAL_EDITORS = new Set(['vi', 'vim', 'nvim', 'hx', 'helix', 'nano', 'micro', 'kak', 'joe', 'ne', 'mg']);
+
+/** A command's name as a person would say it: no folder, no Windows extension. */
+function commandName(command) {
+    return path.basename(command).replace(/\.(cmd|exe|bat)$/i, '');
+}
+
+/**
+ * Whether this session has no desktop to put a window on: a login over SSH, or
+ * Linux with no display server. VS Code's own terminal is the exception — over
+ * Remote-SSH its `code` opens in the window the terminal sits in.
+ */
+function headless(env, platform = process.platform) {
+    if (env.VSCODE_IPC_HOOK_CLI) return false;
+    if (env.SSH_CONNECTION || env.SSH_TTY) return true;
+    return platform === 'linux' && !env.DISPLAY && !env.WAYLAND_DISPLAY;
+}
+
+/**
+ * The editor behind `e`. Set it per machine with `code_command` — `zed` on one,
+ * `code` on another. Left unset, it is vim where there is no desktop for a
+ * window and `code` everywhere else.
+ */
+function editorCommand(env, vim, platform = process.platform) {
+    const named = env.GIFT_REPO_MASTER_CODE || env.GIFT_REPO_MASTER_VSCODE;
+    if (named) return named;
+    return headless(env, platform) ? vim : 'code';
+}
+
+/** Whether the editor wants this terminal: `code_terminal` when set, the name when not. */
+function inTerminal(env, command) {
+    const said = String(env.GIFT_REPO_MASTER_CODE_TERMINAL ?? '').trim().toLowerCase();
+    if (['true', '1', 'yes'].includes(said)) return true;
+    if (['false', '0', 'no'].includes(said)) return false;
+    return TERMINAL_EDITORS.has(commandName(command).toLowerCase());
+}
+
 /** The commands, and how each one wants to be started. */
-function actions(env) {
+function actions(env, platform = process.platform) {
     // Named once, because the picker in front of it wears the name too: the line
     // you type the filename on says which tool is about to open it.
     const vim = env.GIFT_REPO_MASTER_VIM || 'vim';
+    const editor = editorCommand(env, vim, platform);
+
+    // What somebody opening a repository in a terminal editor is after is a file
+    // in it, so which file is asked before the editor starts rather than looked
+    // for afterwards: fzf takes the terminal first, and the editor opens what it
+    // prints. Backing out of the question opens nothing — the file was the
+    // command, and there is no file. Where there is no picker to ask, the folder
+    // is the answer the editor can still be handed.
+    const picked = (tool) => ({
+        pick: {
+            command: env.GIFT_REPO_MASTER_FZF || 'fzf',
+            args: [
+                // The prompt says which tool the name being typed is for, so a
+                // list of files arriving over the table reads as the beginning
+                // of opening one rather than as something of its own.
+                '--prompt',
+                `${commandName(tool)} `,
+                // And the file itself beside the list, so a name half typed can
+                // be checked against what it turned out to mean before it is
+                // opened. See FILE_PREVIEW.
+                '--preview',
+                FILE_PREVIEW,
+            ],
+            // What there is to pick from, for whoever has not already said:
+            // FZF_DEFAULT_COMMAND is somebody's own answer to the same question
+            // and is left alone where they have given one. See FILE_LIST.
+            env: { FZF_DEFAULT_COMMAND: env.FZF_DEFAULT_COMMAND || FILE_LIST },
+        },
+        args: ['.'],
+    });
 
     return [
         {
@@ -167,14 +240,13 @@ function actions(env) {
             last: true,
         },
         {
+            // The id stays `code` so the menu's use counts carry over; the label
+            // names whichever editor this machine has behind it. See editorCommand().
             id: 'code',
             key: 'e',
-            label: 'open with code',
-            // `code` is only the usual answer: cursor, windsurf and the rest take
-            // a folder the same way, which is why the setting is not named after
-            // any of them. GIFT_REPO_MASTER_VSCODE is what it used to be called.
-            command: env.GIFT_REPO_MASTER_CODE || env.GIFT_REPO_MASTER_VSCODE || 'code',
-            kind: 'windowed',
+            label: `open with ${commandName(editor)}`,
+            command: editor,
+            ...(inTerminal(env, editor) ? { kind: 'terminal', ...picked(editor) } : { kind: 'windowed' }),
         },
         {
             id: 'vim',
@@ -182,35 +254,7 @@ function actions(env) {
             label: 'open with vim',
             command: vim,
             kind: 'terminal',
-            // What somebody opening a repository in vim is after is a file in it,
-            // so which file is asked before vim starts rather than looked for
-            // afterwards: fzf takes the terminal first, and vim opens what it
-            // prints. Backing out of the question opens nothing — the file was
-            // the command, and there is no file.
-            pick: {
-                command: env.GIFT_REPO_MASTER_FZF || 'fzf',
-                args: [
-                    // The prompt says which tool the name being typed is for, so a
-                    // list of files arriving over the table reads as the beginning
-                    // of opening one rather than as something of its own.
-                    '--prompt',
-                    `${vim} `,
-                    // And the file itself beside the list, so a name half typed can
-                    // be checked against what it turned out to mean before it is
-                    // opened. See FILE_PREVIEW.
-                    '--preview',
-                    FILE_PREVIEW,
-                ],
-                // What there is to pick from, for whoever has not already said:
-                // FZF_DEFAULT_COMMAND is somebody's own answer to the same question
-                // and is left alone where they have given one. See FILE_LIST.
-                env: { FZF_DEFAULT_COMMAND: env.FZF_DEFAULT_COMMAND || FILE_LIST },
-            },
-            // Where there is no picker to ask, the folder is the answer vim can
-            // still be handed: it opens as a list of what is in it, which is the
-            // same question asked the slow way. Vim with no argument at all would
-            // open an empty buffer, and the repository is what was asked for.
-            args: ['.'],
+            ...picked(vim),
         },
         {
             // No key of its own: `c` is the commit, which is the thing a table of
@@ -351,10 +395,25 @@ function addDirArgs(action, repos) {
     return repos.flatMap((repo) => [action.addDir, repo.dir]);
 }
 
-/** Launch and forget: the program opens its own window. */
+/**
+ * Launch and forget: the program opens its own window.
+ *
+ * On Windows the editors' commands are mostly `.cmd` scripts — `code` is
+ * `code.cmd` — which only cmd can run, so they go through the shell there, the
+ * folder quoted for it (a Windows path cannot hold a `"`).
+ */
 function launch(command, args, cwd) {
+    const windows = process.platform === 'win32';
     return new Promise((resolve) => {
-        const child = spawn(command, args, { cwd, detached: true, stdio: 'ignore' });
+        const child = windows
+            ? spawn(command, args.map((arg) => `"${arg}"`), {
+                cwd,
+                detached: true,
+                stdio: 'ignore',
+                shell: true,
+                windowsHide: true,
+            })
+            : spawn(command, args, { cwd, detached: true, stdio: 'ignore' });
         child.on('error', (error) => {
             resolve(error.code === 'ENOENT' ? `${command}: not found in PATH` : `${command}: ${error.message}`);
         });
@@ -693,6 +752,9 @@ module.exports = {
     worktreePath,
     remove,
     addDirArgs,
+    editorCommand,
+    headless,
+    inTerminal,
     SYNC,
     CLEAR,
     BRANCH,

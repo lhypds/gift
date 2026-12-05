@@ -42,8 +42,14 @@
       "key": "code_command",
       "env": "GIFT_REPO_MASTER_CODE",
       "type": "string",
-      "default": "code",
-      "description": "Command behind `open with code` and the `e` key — `cursor` and `windsurf` take a folder the same way.",
+      "description": "The editor behind the `e` key, set per machine: `code`, `zed`, `cursor`, or a terminal editor such as `vim`. Without it, `vim` (your vim_command) over SSH or with no desktop, and `code` everywhere else.",
+      "advanced": true
+    },
+    {
+      "key": "code_terminal",
+      "env": "GIFT_REPO_MASTER_CODE_TERMINAL",
+      "type": "string",
+      "description": "Whether the `e` editor runs in this terminal (true) or opens a window of its own (false). Without it, vim, nvim, hx, nano, micro and kak run in the terminal, file picker first as with `v`, and anything else opens a window.",
       "advanced": true
     },
     {
