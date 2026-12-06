@@ -9,10 +9,10 @@
 // `node serve.js` is still the way to run it attached, with --dry-run
 // and the other server flags.
 //
-// `serve` and `restart` differ in what they do before PM2: `serve` pulls,
-// installs and rebuilds the dashboard first, so it needs the network and takes a
-// while; `restart` only puts the process back on the code already on disk. That
-// is the same script `gift create` and `gift delete` bounce the server with.
+// `serve` and `restart` run the same script: both pull, install and rebuild the
+// dashboard before handing the process to PM2, so both need the network and take
+// a while. `gift create` and `gift delete` bounce the server with start.sh
+// directly, which skips the pull — they only changed hooks.json.
 //
 // Two commands reach for these: the dispatcher, which runs them when they are
 // typed, and `gift update`, which restarts a running server on the code it just
@@ -34,9 +34,9 @@ const SERVE = {
 
 const RESTART = {
     name: 'restart',
-    description: '(Re)start the hooks server under PM2, without pulling or rebuilding.',
+    description: 'Pull, rebuild the dashboard, and restart the hooks server under PM2.',
     dir: SERVER_DIR,
-    entry: path.join(SERVER_DIR, 'start.sh'),
+    entry: path.join(SERVER_DIR, 'restart.sh'),
 };
 
 const STOP = {

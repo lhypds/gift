@@ -60,8 +60,8 @@ Start
 dashboard first.
 
 Restart  
-`gift restart` puts the server back on the code already on disk — no pull, no
-rebuild, so it needs no network and returns straight away.
+`gift restart` restarts the hooks server. Like `gift serve`, it pulls the latest
+code and rebuilds the dashboard first.
 
 Stop  
 `gift stop`  
