@@ -58,3 +58,28 @@
 }
 
 .action { white-space: nowrap; }
+
+/* Sits beside the modal's close button and is drawn like it. */
+.refresh {
+  display: inline-flex;
+  align-items: center;
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: var(--muted);
+  padding: 2px 4px;
+}
+
+.refresh:hover:not(:disabled) { color: var(--ink); }
+
+.refresh:disabled { cursor: default; opacity: .5; }
+
+.refresh svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}

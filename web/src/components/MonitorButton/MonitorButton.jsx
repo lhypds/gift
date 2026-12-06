@@ -1,11 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { ActionButton, Modal } from '@ui/index.js';
 import { POLL_MS } from '../../pollInterval.js';
 import styles from './MonitorButton.module.css';
 
 // How much each app has reported to POST /track: one row per app, busiest
 // first, with what it reported underneath. Polls like the hooks panel does —
-// only while the modal is open.
+// only while the modal is open — and the button beside the close button asks
+// again straight away.
 
 function ago(iso) {
   if (!iso) return '—';
@@ -23,25 +24,45 @@ export default function MonitorButton() {
   const [summary, setSummary] = useState(null);
   const [error, setError] = useState(null);
 
+  const [loading, setLoading] = useState(false);
+
+  const load = useCallback(() => {
+    setLoading(true);
+    return fetch('/api/track', { cache: 'no-store' })
+      .then((res) => {
+        if (!res.ok) throw new Error(String(res.status));
+        return res.json();
+      })
+      .then((json) => {
+        setSummary(json);
+        setError(null);
+      })
+      .catch(() => setError('Could not load the tracking summary.'))
+      .finally(() => setLoading(false));
+  }, []);
+
   useEffect(() => {
     if (!open) return undefined;
-
-    const load = () =>
-      fetch('/api/track')
-        .then((res) => {
-          if (!res.ok) throw new Error(String(res.status));
-          return res.json();
-        })
-        .then((json) => {
-          setSummary(json);
-          setError(null);
-        })
-        .catch(() => setError('Could not load the tracking summary.'));
-
     load();
     const id = setInterval(load, POLL_MS);
     return () => clearInterval(id);
-  }, [open]);
+  }, [open, load]);
+
+  const refresh = (
+    <button
+      type="button"
+      className={styles.refresh}
+      onClick={load}
+      disabled={loading}
+      aria-label="Refresh"
+      title={loading ? 'Refreshing…' : 'Refresh'}
+    >
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M20 12a8 8 0 1 1-2.34-5.66" />
+        <path d="M20 4v5h-5" />
+      </svg>
+    </button>
+  );
 
   const apps = summary?.apps ?? [];
   const sum = (key) => apps.reduce((total, entry) => total + entry[key], 0);
@@ -56,7 +77,7 @@ export default function MonitorButton() {
           <path d="M22 20H2" />
         </svg>
       </ActionButton>
-      <Modal isOpen={open} onClose={() => setOpen(false)} title="Monitor" closeOnOverlay className={styles.wide}>
+      <Modal isOpen={open} onClose={() => setOpen(false)} title="Monitor" closeOnOverlay className={styles.wide} headerActions={refresh}>
         {error && <p className={styles.note}>{error}</p>}
         {!error && !summary && <p className={styles.note}>Loading…</p>}
         {!error && summary && apps.length === 0 && (

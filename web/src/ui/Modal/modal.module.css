@@ -39,6 +39,13 @@
   font-weight: 600;
 }
 
+.headerButtons {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
 .closeButton {
   background: none;
   border: none;
@@ -47,7 +54,6 @@
   color: var(--muted);
   padding: 2px 4px;
   line-height: 1;
-  margin-left: auto;
 }
 
 .closeButton:hover {

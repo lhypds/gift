@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import styles from './modal.module.css';
 
-export default function Modal({ isOpen, onClose, title, children, closeOnOverlay = false, className }) {
+export default function Modal({ isOpen, onClose, title, children, closeOnOverlay = false, className, headerActions }) {
   // The browser's "click" fires on the nearest common ancestor of the
   // mousedown and mouseup targets — so dragging a resize handle (e.g. inside
   // TextArea) past the modal's edge ends the gesture over the overlay, and a
@@ -64,9 +64,13 @@ export default function Modal({ isOpen, onClose, title, children, closeOnOverlay
       <div className={[styles.modal, className].filter(Boolean).join(' ')}>
         <div className={styles.header}>
           {title && <span className={styles.title}>{title}</span>}
-          <button className={styles.closeButton} onClick={onClose} disabled={!onClose} aria-label="Close">
-            ✕
-          </button>
+          {/* headerActions: extra buttons for this modal, left of the close button. */}
+          <div className={styles.headerButtons}>
+            {headerActions}
+            <button className={styles.closeButton} onClick={onClose} disabled={!onClose} aria-label="Close">
+              ✕
+            </button>
+          </div>
         </div>
         <div className={styles.content}>{children}</div>
       </div>
