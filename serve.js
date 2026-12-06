@@ -87,7 +87,8 @@ environment (from config.json, or the real environment, which wins):
 Dashboard:    GET http://HOST:PORT/
 Health check: GET http://HOST:PORT/health
 Tracking:     POST http://HOST:PORT/track  {"app": …, "action": …, "info": …}
-              GET  http://HOST:PORT/api/track  (counts by app, last 30 days)`);
+              GET  http://HOST:PORT/api/track  (counts by app, last 30 days)
+              GET  http://HOST:PORT/api/track/events?app=…&action=…  (what one count is made of)`);
 }
 
 function parseArgs(argv) {
@@ -322,6 +323,24 @@ function createApp(config, options, runtime) {
             (summary) => res.json(summary),
             (err) => {
                 log('error', `track summary failed: ${err.message}`, { dir: options.trackLogDir });
+                sendText(res, 500, 'could not read the tracking logs');
+            },
+        );
+    });
+
+    // What one of those counts is made of: the events of one app and action,
+    // counted by what they said — which page an "open" opened.
+    app.get('/api/track/events', (req, res) => {
+        res.set('cache-control', 'no-store');
+        const { app: name, action } = req.query;
+        if (typeof name !== 'string' || !name || typeof action !== 'string' || !action) {
+            sendText(res, 400, "'app' and 'action' are required");
+            return;
+        }
+        track.details(options.trackLogDir, { app: name, action }).then(
+            (details) => res.json(details),
+            (err) => {
+                log('error', `track details failed: ${err.message}`, { dir: options.trackLogDir });
                 sendText(res, 500, 'could not read the tracking logs');
             },
         );

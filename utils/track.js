@@ -22,6 +22,11 @@ const MAX_LABEL = 128;
 const BODY_LIMIT = '16kb';
 // How far back the summary reads: a file per day, so this is also a file count.
 const SUMMARY_DAYS = 30;
+// What the details of one action carry: the most frequent values of a field,
+// the newest events, and how much of a long value is kept as a value.
+const MAX_VALUES = 20;
+const MAX_EVENTS = 50;
+const MAX_VALUE = 200;
 
 /**
  * What one event has to look like. Throws an Error whose message is the 400
@@ -104,20 +109,12 @@ function lastDays(now, days) {
 }
 
 /**
- * How much each app has reported over the last `days` days — the counting the
- * files were left for. Counts only: which app, which action, how many and
- * when last. `info` and `from` stay in the files, so what the dashboard shows
- * is how busy an app is and nothing about who made it so.
- *
- * A day with no file is a day nothing was reported, and a line that is not
- * JSON is skipped rather than failing the whole summary.
+ * Every event in the files of the days named, handed to `visit` with the day
+ * its file is named after. A day with no file is a day nothing was reported,
+ * and a line that is not JSON — or has no app or action to file it under — is
+ * skipped rather than failing the whole read.
  */
-async function summarize(dir = TRACK_LOG_DIR, { days = SUMMARY_DAYS, now = new Date() } = {}) {
-    const names = lastDays(now, days);
-    const week = new Set(names.slice(0, 7));
-    const today = names[0];
-    const apps = new Map();
-
+async function eachLine(dir, names, visit) {
     for (const day of names) {
         let text;
         try {
@@ -135,18 +132,34 @@ async function summarize(dir = TRACK_LOG_DIR, { days = SUMMARY_DAYS, now = new D
                 continue;
             }
             if (!line || typeof line.app !== 'string' || typeof line.action !== 'string') continue;
-            let entry = apps.get(line.app);
-            if (!entry) {
-                entry = { app: line.app, today: 0, week: 0, total: 0, last: null, actions: new Map() };
-                apps.set(line.app, entry);
-            }
-            entry.total += 1;
-            if (day === today) entry.today += 1;
-            if (week.has(day)) entry.week += 1;
-            if (typeof line.at === 'string' && (!entry.last || line.at > entry.last)) entry.last = line.at;
-            entry.actions.set(line.action, (entry.actions.get(line.action) || 0) + 1);
+            visit(line, day);
         }
     }
+}
+
+/**
+ * How much each app has reported over the last `days` days — the counting the
+ * files were left for. Counts only: which app, which action, how many and
+ * when last. What the events said is `details`' to tell, one action at a time.
+ */
+async function summarize(dir = TRACK_LOG_DIR, { days = SUMMARY_DAYS, now = new Date() } = {}) {
+    const names = lastDays(now, days);
+    const week = new Set(names.slice(0, 7));
+    const today = names[0];
+    const apps = new Map();
+
+    await eachLine(dir, names, (line, day) => {
+        let entry = apps.get(line.app);
+        if (!entry) {
+            entry = { app: line.app, today: 0, week: 0, total: 0, last: null, actions: new Map() };
+            apps.set(line.app, entry);
+        }
+        entry.total += 1;
+        if (day === today) entry.today += 1;
+        if (week.has(day)) entry.week += 1;
+        if (typeof line.at === 'string' && (!entry.last || line.at > entry.last)) entry.last = line.at;
+        entry.actions.set(line.action, (entry.actions.get(line.action) || 0) + 1);
+    });
 
     const list = [...apps.values()]
         .map((entry) => ({
@@ -163,6 +176,81 @@ async function summarize(dir = TRACK_LOG_DIR, { days = SUMMARY_DAYS, now = new D
         total: list.reduce((sum, entry) => sum + entry.total, 0),
         apps: list,
     };
+}
+
+/**
+ * What one app said about one action over the last `days` days — what a count
+ * in the summary is made of. `info` is whatever the app sent, so nothing here
+ * knows its shape: every field holding a plain value is counted by that value,
+ * most frequent first, and the newest events are listed as they were sent.
+ *
+ * The apps' own helpers put `host` and `path` in every event; the two are read
+ * together as `page`, which is the question an "open" is usually asked — which
+ * page was opened. `from` stays in the files: the dashboard shows what was
+ * done, not the address it was done from.
+ */
+async function details(dir = TRACK_LOG_DIR, { app, action, days = SUMMARY_DAYS, now = new Date() } = {}) {
+    const names = lastDays(now, days);
+    const fields = new Map();
+    const events = [];
+    let total = 0;
+
+    function count(field, value, at) {
+        let values = fields.get(field);
+        if (!values) {
+            values = new Map();
+            fields.set(field, values);
+        }
+        const key = String(value).slice(0, MAX_VALUE);
+        const entry = values.get(key) || { value: key, count: 0, last: null };
+        entry.count += 1;
+        if (at && (!entry.last || at > entry.last)) entry.last = at;
+        values.set(key, entry);
+    }
+
+    await eachLine(dir, names, (line) => {
+        if (line.app !== app || line.action !== action) return;
+        total += 1;
+        const at = typeof line.at === 'string' ? line.at : null;
+        const info = line.info && typeof line.info === 'object' && !Array.isArray(line.info) ? line.info : null;
+        events.push({ at, info: line.info === undefined ? null : line.info });
+        if (!info) return;
+
+        const page = pageOf(info);
+        if (page) count('page', page, at);
+        for (const [field, value] of Object.entries(info)) {
+            if (page && (field === 'host' || field === 'path')) continue;
+            if (!['string', 'number', 'boolean'].includes(typeof value) || value === '') continue;
+            count(field, value, at);
+        }
+    });
+
+    events.sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')));
+
+    return {
+        app,
+        action,
+        days,
+        total,
+        // `page` first, then the fields in the order the events introduced them.
+        fields: [...fields]
+            .map(([field, values]) => ({
+                field,
+                distinct: values.size,
+                values: [...values.values()]
+                    .sort((a, b) => b.count - a.count || a.value.localeCompare(b.value))
+                    .slice(0, MAX_VALUES),
+            }))
+            .sort((a, b) => (b.field === 'page') - (a.field === 'page')),
+        events: events.slice(0, MAX_EVENTS),
+    };
+}
+
+/** `host` and `path` as one address, or null when the event has neither. */
+function pageOf(info) {
+    const host = typeof info.host === 'string' ? info.host : '';
+    const pathname = typeof info.path === 'string' ? info.path : '';
+    return host || pathname ? `${host}${pathname}` : null;
 }
 
 /**
@@ -237,5 +325,6 @@ module.exports = {
     dayOf,
     createTrackLog,
     summarize,
+    details,
     mount,
 };

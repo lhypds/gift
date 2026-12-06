@@ -167,11 +167,18 @@ the address it came from. The files are plain JSON Lines, so a day is a file
 and a month is a glob — whatever counts them later decides what to count.
 
 Monitor  
-The dashboard's Monitor button is the first thing that counts them: one row per
-app, busiest first, with how many events it reported today, in the last 7 days
-and in the last 30, when the last one arrived, and how many of each action.
-It reads `GET /api/track`, which returns the same as JSON — counts only, so
-`info` and `from` never leave the files.
+The dashboard's Monitor button is the first thing that counts them. On the left
+are the apps, busiest first, each with how many events it reported in the last
+30 days and when the last one arrived; `GET /api/track` returns the same as
+JSON.
+
+Selecting an app shows it on the right: its events today, in the last 7 days
+and in the last 30, and a button for each action with its count. Pressing
+`open` shows which pages were opened and how often, `translate` which
+languages — every field of `info` counted by its value, with `host` and `path`
+read together as `page`, and the newest events underneath as they were sent.
+That is
+`GET /api/track/events?app=lo&action=open`. `from` never leaves the files.
 
 
 Triggers

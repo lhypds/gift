@@ -235,3 +235,53 @@ test('no folder yet is an empty summary, not an error', async () => {
     assert.strictEqual(summary.total, 0);
     assert.deepStrictEqual(summary.apps, []);
 });
+
+// -------------------------------------------------------------- details ---
+
+test('the details of an action count each field by value, with host and path as the page', async () => {
+    const dir = tempDir();
+    const trackLog = track.createTrackLog(dir);
+    const now = new Date(2026, 11, 6, 12, 0, 0);
+    const earlier = new Date(2026, 11, 5, 12, 0, 0);
+
+    trackLog.record({ app: 'gcc3', action: 'open', info: { host: 'gcc3.com', path: '/rab', landing: true } }, { now, from: '::1' });
+    trackLog.record({ app: 'gcc3', action: 'open', info: { host: 'gcc3.com', path: '/rab', landing: true } }, { now: earlier });
+    trackLog.record({ app: 'gcc3', action: 'open', info: { host: 'gcc3.com', path: '/', landing: false, nested: { a: 1 } } }, { now: earlier });
+    trackLog.record({ app: 'gcc3', action: 'open' }, { now: earlier });
+    trackLog.record({ app: 'gcc3', action: 'click', info: { path: '/rab' } }, { now });
+    trackLog.record({ app: 'rab', action: 'open', info: { path: '/' } }, { now });
+
+    const details = await track.details(dir, { app: 'gcc3', action: 'open', now });
+    assert.strictEqual(details.total, 4);
+    assert.deepStrictEqual(details.fields, [
+        {
+            field: 'page',
+            distinct: 2,
+            values: [
+                { value: 'gcc3.com/rab', count: 2, last: now.toISOString() },
+                { value: 'gcc3.com/', count: 1, last: earlier.toISOString() },
+            ],
+        },
+        {
+            field: 'landing',
+            distinct: 2,
+            values: [
+                { value: 'true', count: 2, last: now.toISOString() },
+                { value: 'false', count: 1, last: earlier.toISOString() },
+            ],
+        },
+    ]);
+    assert.strictEqual(details.events.length, 4);
+    assert.deepStrictEqual(details.events[0], {
+        at: now.toISOString(),
+        info: { host: 'gcc3.com', path: '/rab', landing: true },
+    });
+    assert.ok(!JSON.stringify(details).includes('::1'));
+});
+
+test('the details of an action nobody reported are empty, not an error', async () => {
+    const details = await track.details(path.join(tempDir(), 'missing'), { app: 'lo', action: 'open' });
+    assert.strictEqual(details.total, 0);
+    assert.deepStrictEqual(details.fields, []);
+    assert.deepStrictEqual(details.events, []);
+});

@@ -3,10 +3,11 @@ import { ActionButton, Modal } from '@ui/index.js';
 import { POLL_MS } from '../../pollInterval.js';
 import styles from './MonitorButton.module.css';
 
-// How much each app has reported to POST /track: one row per app, busiest
-// first, with what it reported underneath. Polls like the hooks panel does —
-// only while the modal is open — and the button beside the close button asks
-// again straight away.
+// What each app has reported to POST /track, in two panes. On the left the
+// apps, busiest first, one of them selected; on the right that app's counts,
+// its actions, and what the selected action's count is made of — which pages
+// an "open" opened. Polls like the hooks panel does — only while the modal is
+// open — and the button beside the close button asks again straight away.
 
 function ago(iso) {
   if (!iso) return '—';
@@ -19,12 +20,74 @@ function ago(iso) {
   return `${Math.round(hours / 24)}d ago`;
 }
 
+// One event's info on one line: the page it came from is already the heading
+// of its own list, so what is left is what only this event said.
+function infoText(info) {
+  if (info === null || info === undefined) return '';
+  if (typeof info !== 'object' || Array.isArray(info)) return JSON.stringify(info);
+  const { host, path, ...rest } = info;
+  const page = `${typeof host === 'string' ? host : ''}${typeof path === 'string' ? path : ''}`;
+  const others = Object.entries(rest).map(
+    ([key, value]) => `${key}=${typeof value === 'string' ? value : JSON.stringify(value)}`,
+  );
+  return [page, ...others].filter(Boolean).join('  ');
+}
+
+function Details({ details, error }) {
+  if (error) return <p className={styles.note}>{error}</p>;
+  if (!details) return <p className={styles.note}>Loading…</p>;
+  if (details.total === 0) return <p className={styles.note}>Nothing in the last {details.days} days.</p>;
+  return (
+    <>
+      {details.fields.map(({ field, distinct, values }) => (
+        <div key={field} className={styles.field}>
+          <div className={styles.fieldName}>
+            {field}
+            {distinct > values.length && ` (top ${values.length} of ${distinct})`}
+          </div>
+          <ul className={styles.values}>
+            {values.map(({ value, count, last }) => (
+              <li key={value}>
+                <span className={styles.value} title={value}>{value}</span>
+                <span className={styles.count}>{count}</span>
+                <span className={styles.when} title={last ?? undefined}>{ago(last)}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+      <div className={styles.field}>
+        <div className={styles.fieldName}>
+          {details.events.length < details.total
+            ? `latest ${details.events.length} of ${details.total}`
+            : 'events'}
+        </div>
+        <ul className={styles.values}>
+          {details.events.map((event, index) => (
+            // Events have no id of their own; the list is replaced whole on each load.
+            // eslint-disable-next-line react/no-array-index-key
+            <li key={index}>
+              <span className={styles.value} title={JSON.stringify(event.info)}>{infoText(event.info) || '—'}</span>
+              <span className={styles.when} title={event.at ?? undefined}>{ago(event.at)}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </>
+  );
+}
+
 export default function MonitorButton() {
   const [open, setOpen] = useState(false);
   const [summary, setSummary] = useState(null);
   const [error, setError] = useState(null);
-
   const [loading, setLoading] = useState(false);
+  // What was chosen, by name. Until something is — or once it is gone from the
+  // summary — the first app and its most reported action stand in.
+  const [pickedApp, setPickedApp] = useState(null);
+  const [pickedAction, setPickedAction] = useState(null);
+  const [details, setDetails] = useState(null);
+  const [detailsError, setDetailsError] = useState(null);
 
   const load = useCallback(() => {
     setLoading(true);
@@ -48,6 +111,52 @@ export default function MonitorButton() {
     return () => clearInterval(id);
   }, [open, load]);
 
+  const apps = summary?.apps ?? [];
+  const current = apps.find((entry) => entry.app === pickedApp) ?? apps[0] ?? null;
+  const action = current
+    ? (current.actions.find((item) => item.action === pickedAction) ?? current.actions[0])?.action ?? null
+    : null;
+  const appName = current?.app ?? null;
+
+  // The details are counted from the same files as the summary, so they are
+  // asked for again whenever it is: a count and its breakdown that disagree
+  // would be worse than either being a poll behind.
+  useEffect(() => {
+    if (!open || !appName || !action) return undefined;
+    let stale = false;
+    const query = new URLSearchParams({ app: appName, action });
+    fetch(`/api/track/events?${query}`, { cache: 'no-store' })
+      .then((res) => {
+        if (!res.ok) throw new Error(String(res.status));
+        return res.json();
+      })
+      .then((json) => {
+        if (stale) return;
+        setDetails(json);
+        setDetailsError(null);
+      })
+      .catch(() => {
+        if (!stale) setDetailsError('Could not load the details.');
+      });
+    return () => {
+      stale = true;
+    };
+  }, [open, appName, action, summary]);
+
+  // What is on screen belongs to another action until its own answer arrives.
+  const shown = details && details.app === appName && details.action === action ? details : null;
+
+  const pickApp = (name) => {
+    setPickedApp(name);
+    setPickedAction(null);
+    setDetailsError(null);
+  };
+
+  const pickAction = (name) => {
+    setPickedAction(name);
+    setDetailsError(null);
+  };
+
   const refresh = (
     <button
       type="button"
@@ -63,9 +172,6 @@ export default function MonitorButton() {
       </svg>
     </button>
   );
-
-  const apps = summary?.apps ?? [];
-  const sum = (key) => apps.reduce((total, entry) => total + entry[key], 0);
 
   return (
     <>
@@ -83,47 +189,47 @@ export default function MonitorButton() {
         {!error && summary && apps.length === 0 && (
           <p className={styles.note}>No app has reported anything in the last {summary.days} days.</p>
         )}
-        {!error && summary && apps.length > 0 && (
-          <table className={styles.table}>
-            <thead>
-              <tr>
-                <th scope="col">App</th>
-                <th scope="col" className={styles.number}>Today</th>
-                <th scope="col" className={styles.number}>7 days</th>
-                <th scope="col" className={styles.number}>{summary.days} days</th>
-                <th scope="col" className={styles.number}>Last</th>
-              </tr>
-            </thead>
-            <tbody>
+        {!error && summary && current && (
+          <div className={styles.panes}>
+            <ul className={styles.apps} aria-label="Apps">
               {apps.map((entry) => (
-                <tr key={entry.app}>
-                  <td>
-                    <div className={styles.app}>{entry.app}</div>
-                    <div className={styles.actions}>
-                      {entry.actions.map(({ action, count }) => (
-                        <span key={action} className={styles.action}>
-                          {action} {count}
-                        </span>
-                      ))}
-                    </div>
-                  </td>
-                  <td className={styles.number}>{entry.today}</td>
-                  <td className={styles.number}>{entry.week}</td>
-                  <td className={styles.number}>{entry.total}</td>
-                  <td className={styles.number} title={entry.last ?? undefined}>{ago(entry.last)}</td>
-                </tr>
+                <li key={entry.app}>
+                  <button
+                    type="button"
+                    className={styles.appButton}
+                    aria-current={entry.app === appName}
+                    onClick={() => pickApp(entry.app)}
+                  >
+                    <span className={styles.app}>{entry.app}</span>
+                    <span className={styles.count}>{entry.total}</span>
+                    <span className={styles.appLast} title={entry.last ?? undefined}>{ago(entry.last)}</span>
+                  </button>
+                </li>
               ))}
-            </tbody>
-            <tfoot>
-              <tr>
-                <td>{apps.length} {apps.length === 1 ? 'app' : 'apps'}</td>
-                <td className={styles.number}>{sum('today')}</td>
-                <td className={styles.number}>{sum('week')}</td>
-                <td className={styles.number}>{summary.total}</td>
-                <td />
-              </tr>
-            </tfoot>
-          </table>
+            </ul>
+            <div className={styles.detail}>
+              <dl className={styles.stats}>
+                <div><dt>Today</dt><dd>{current.today}</dd></div>
+                <div><dt>7 days</dt><dd>{current.week}</dd></div>
+                <div><dt>{summary.days} days</dt><dd>{current.total}</dd></div>
+                <div><dt>Last</dt><dd title={current.last ?? undefined}>{ago(current.last)}</dd></div>
+              </dl>
+              <div className={styles.actions}>
+                {current.actions.map((item) => (
+                  <button
+                    key={item.action}
+                    type="button"
+                    className={styles.action}
+                    aria-pressed={item.action === action}
+                    onClick={() => pickAction(item.action)}
+                  >
+                    {item.action} {item.count}
+                  </button>
+                ))}
+              </div>
+              <Details details={shown} error={shown ? null : detailsError} />
+            </div>
+          </div>
         )}
       </Modal>
     </>

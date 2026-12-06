@@ -1,6 +1,6 @@
-/* Five columns and a line of actions under each app need more room than the
-   shared default. */
-.wide { --modal-max-width: 720px; }
+/* Two panes side by side need far more room than the shared default. The
+   height comes from the panes below, not from the modal. */
+.wide { --modal-max-width: 1100px; }
 
 .note {
   margin: 0;
@@ -8,56 +8,162 @@
   font-size: .85rem;
 }
 
-.table {
-  width: 100%;
-  border-collapse: collapse;
+.panes {
+  display: flex;
+  gap: 24px;
+  align-items: flex-start;
+  min-height: 65vh;
   font-size: .82rem;
 }
 
-.table th,
-.table td {
-  padding: 8px 0 8px 16px;
-  text-align: left;
-  vertical-align: top;
-  border-bottom: 1px solid var(--line-soft);
+/* Left: the apps, one of them selected. */
+.apps {
+  flex: 0 0 220px;
+  margin: 0;
+  padding: 0 16px 0 0;
+  list-style: none;
+  border-right: 1px solid var(--line-soft);
+  align-self: stretch;
 }
 
-.table th:first-child,
-.table td:first-child { padding-left: 0; }
+.appButton {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0 12px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
 
-.table th {
+.appButton:hover,
+.appButton[aria-current="true"] { background: var(--line-soft); }
+
+.app {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.appLast {
+  grid-column: 1 / -1;
+  color: var(--muted);
+  font-size: .76rem;
+}
+
+/* Right: the selected app — its counts, its actions, one action's details. */
+.detail {
+  flex: 1;
+  min-width: 0;
+}
+
+.stats {
+  display: flex;
+  gap: 24px;
+  margin: 0 0 12px;
+}
+
+.stats dt {
+  color: var(--muted);
   font-size: .76rem;
   font-weight: 600;
-  color: var(--muted);
-  border-bottom-color: var(--line);
 }
 
-.table tfoot td {
-  border-bottom: 0;
-  border-top: 1px solid var(--line);
+.stats dd {
+  margin: 2px 0 0;
   font-weight: 600;
-}
-
-.table tbody tr:last-child td { border-bottom: 0; }
-
-.table .number {
-  text-align: right;
-  white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
-
-.app { font-weight: 600; }
 
 .actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 2px 12px;
-  margin-top: 2px;
-  color: var(--muted);
-  font-size: .76rem;
+  gap: 4px 6px;
+  margin-bottom: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line-soft);
 }
 
-.action { white-space: nowrap; }
+.action {
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: none;
+  font: inherit;
+  color: var(--muted);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.action:hover { color: var(--ink); }
+
+.action[aria-pressed="true"] {
+  color: var(--ink);
+  border-color: var(--ink);
+}
+
+.field { margin-top: 12px; }
+
+.fieldName {
+  color: var(--muted);
+  font-size: .76rem;
+  font-weight: 600;
+}
+
+.values {
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.values li {
+  display: flex;
+  gap: 16px;
+  padding: 2px 0;
+}
+
+.value {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+
+.count,
+.when {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.when {
+  min-width: 64px;
+  text-align: right;
+  color: var(--muted);
+}
+
+/* Too narrow for two panes: the apps go on top, in a row that wraps. */
+@media (max-width: 600px) {
+  .panes { flex-direction: column; gap: 12px; min-height: 0; }
+
+  .apps {
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    padding: 0 0 12px;
+    border-right: 0;
+    border-bottom: 1px solid var(--line-soft);
+  }
+}
 
 /* Sits beside the modal's close button and is drawn like it. */
 .refresh {
