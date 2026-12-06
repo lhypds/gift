@@ -1,0 +1,237 @@
+// POST /track: what is accepted, what is refused, and where it lands.
+//
+//     node --test utils/track.test.js
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const express = require('express');
+
+const track = require('./track.js');
+
+function tempDir() {
+    return fs.mkdtempSync(path.join(os.tmpdir(), 'gift-track-'));
+}
+
+function sendText(res, status, body) {
+    res.status(status).set('content-type', 'text/plain; charset=utf-8').send(body);
+}
+
+/** A server with only /track on it, on a free port, torn down by the caller. */
+function serve(dir) {
+    const app = express();
+    const trackLog = track.createTrackLog(dir);
+    const warnings = [];
+    app.use('/track', track.mount({
+        express,
+        trackLog,
+        log: (level, message) => warnings.push(`${level} ${message}`),
+        sendText,
+    }));
+    return new Promise((resolve) => {
+        const server = app.listen(0, '127.0.0.1', () => {
+            const url = `http://127.0.0.1:${server.address().port}/track`;
+            resolve({ url, warnings, close: () => new Promise((done) => server.close(done)) });
+        });
+    });
+}
+
+function filesIn(dir) {
+    return fs.existsSync(dir) ? fs.readdirSync(dir).sort() : [];
+}
+
+// ------------------------------------------------------------- validate ---
+
+test('app and action are required, info is optional', () => {
+    assert.deepStrictEqual(
+        track.validate({ app: 'lo', action: 'open' }),
+        { app: 'lo', action: 'open', info: null },
+    );
+    assert.deepStrictEqual(
+        track.validate({ app: ' lo ', action: 'open', info: { page: '/x' } }),
+        { app: 'lo', action: 'open', info: { page: '/x' } },
+    );
+    assert.deepStrictEqual(track.validate({ app: 'lo', action: 'open', info: '' }).info, null);
+
+    assert.throws(() => track.validate({ action: 'open' }), /'app' is required/);
+    assert.throws(() => track.validate({ app: 'lo', action: '  ' }), /'action' is required/);
+    assert.throws(() => track.validate({ app: 1, action: 'open' }), /'app' is required/);
+    assert.throws(() => track.validate({ app: 'x'.repeat(129), action: 'open' }), /longer than 128/);
+    assert.throws(() => track.validate([]), /expected a JSON object/);
+    assert.throws(() => track.validate(null), /expected a JSON object/);
+});
+
+// --------------------------------------------------------------- record ---
+
+test('events go to one file per local day', () => {
+    const dir = tempDir();
+    const trackLog = track.createTrackLog(dir);
+
+    const first = new Date(2026, 11, 6, 9, 0, 0);
+    const second = new Date(2026, 11, 6, 23, 59, 59);
+    const nextDay = new Date(2026, 11, 7, 0, 0, 1);
+    trackLog.record({ app: 'lo', action: 'open' }, { now: first, from: '::1' });
+    trackLog.record({ app: 'lo', action: 'close', info: { ms: 12 } }, { now: second });
+    trackLog.record({ app: 'rab', action: 'open' }, { now: nextDay });
+
+    assert.deepStrictEqual(filesIn(dir), ['2026-12-06.jsonl', '2026-12-07.jsonl']);
+
+    const lines = fs.readFileSync(path.join(dir, '2026-12-06.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
+    assert.strictEqual(lines.length, 2);
+    assert.deepStrictEqual(lines[0], {
+        at: first.toISOString(), app: 'lo', action: 'open', info: null, from: '::1',
+    });
+    assert.deepStrictEqual(lines[1], {
+        at: second.toISOString(), app: 'lo', action: 'close', info: { ms: 12 }, from: null,
+    });
+
+    if (process.platform !== 'win32') {
+        assert.strictEqual(fs.statSync(path.join(dir, '2026-12-06.jsonl')).mode & 0o777, 0o600);
+    }
+});
+
+test('the folder is not made until something is recorded', () => {
+    const dir = path.join(tempDir(), 'track');
+    track.createTrackLog(dir);
+    assert.strictEqual(fs.existsSync(dir), false);
+});
+
+// ---------------------------------------------------------------- route ---
+
+test('POST /track records and answers 204', async () => {
+    const dir = tempDir();
+    const { url, close } = await serve(dir);
+    try {
+        const res = await fetch(url, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ app: 'lo', action: 'open', info: { page: '/' } }),
+        });
+        assert.strictEqual(res.status, 204);
+        assert.strictEqual(res.headers.get('access-control-allow-origin'), '*');
+
+        const [file] = filesIn(dir);
+        assert.match(file, /^\d{4}-\d{2}-\d{2}\.jsonl$/);
+        const [line] = fs.readFileSync(path.join(dir, file), 'utf8').trim().split('\n').map(JSON.parse);
+        assert.strictEqual(line.app, 'lo');
+        assert.strictEqual(line.action, 'open');
+        assert.deepStrictEqual(line.info, { page: '/' });
+        assert.strictEqual(line.from, '127.0.0.1');
+    } finally {
+        await close();
+    }
+});
+
+test('a text/plain body, as sendBeacon sends it, is read as JSON', async () => {
+    const dir = tempDir();
+    const { url, close } = await serve(dir);
+    try {
+        const res = await fetch(url, {
+            method: 'POST',
+            headers: { 'content-type': 'text/plain;charset=UTF-8' },
+            body: JSON.stringify({ app: 'lo', action: 'leave' }),
+        });
+        assert.strictEqual(res.status, 204);
+        assert.strictEqual(filesIn(dir).length, 1);
+    } finally {
+        await close();
+    }
+});
+
+test('bad input is a 400 that says why, and nothing is written', async () => {
+    const dir = tempDir();
+    const { url, warnings, close } = await serve(dir);
+    try {
+        const missing = await fetch(url, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ app: 'lo' }),
+        });
+        assert.strictEqual(missing.status, 400);
+        assert.match(await missing.text(), /'action' is required/);
+
+        const broken = await fetch(url, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: '{not json',
+        });
+        assert.strictEqual(broken.status, 400);
+        assert.match(await broken.text(), /not valid JSON/);
+
+        const huge = await fetch(url, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ app: 'lo', action: 'open', info: 'x'.repeat(20 * 1024) }),
+        });
+        assert.strictEqual(huge.status, 413);
+
+        assert.deepStrictEqual(filesIn(dir), []);
+        assert.strictEqual(warnings.length, 3);
+    } finally {
+        await close();
+    }
+});
+
+test('GET /track is 405 and OPTIONS is the preflight', async () => {
+    const dir = tempDir();
+    const { url, close } = await serve(dir);
+    try {
+        const get = await fetch(url);
+        assert.strictEqual(get.status, 405);
+        assert.strictEqual(get.headers.get('allow'), 'POST, OPTIONS');
+
+        const preflight = await fetch(url, { method: 'OPTIONS' });
+        assert.strictEqual(preflight.status, 204);
+        assert.strictEqual(preflight.headers.get('access-control-allow-methods'), 'POST, OPTIONS');
+    } finally {
+        await close();
+    }
+});
+
+// ------------------------------------------------------------ summarize ---
+
+test('the summary counts by app and action over the days asked for', async () => {
+    const dir = tempDir();
+    const trackLog = track.createTrackLog(dir);
+    const now = new Date(2026, 11, 6, 12, 0, 0);
+    const daysAgo = (n) => new Date(2026, 11, 6 - n, 12, 0, 0);
+
+    trackLog.record({ app: 'lo', action: 'open' }, { now });
+    trackLog.record({ app: 'lo', action: 'open' }, { now: daysAgo(1) });
+    trackLog.record({ app: 'lo', action: 'save', info: { secret: 'x' } }, { now: daysAgo(10), from: '::1' });
+    trackLog.record({ app: 'tm', action: 'open' }, { now: daysAgo(3) });
+    trackLog.record({ app: 'tm', action: 'open' }, { now: daysAgo(40) });
+    fs.appendFileSync(trackLog.fileFor(now), '{not json\n\n{"app":1,"action":"open"}\n');
+
+    const summary = await track.summarize(dir, { days: 30, now });
+    assert.strictEqual(summary.days, 30);
+    assert.strictEqual(summary.today, '2026-12-06');
+    assert.strictEqual(summary.total, 4);
+    assert.deepStrictEqual(summary.apps, [
+        {
+            app: 'lo',
+            today: 1,
+            week: 2,
+            total: 3,
+            last: now.toISOString(),
+            actions: [{ action: 'open', count: 2 }, { action: 'save', count: 1 }],
+        },
+        {
+            app: 'tm',
+            today: 0,
+            week: 1,
+            total: 1,
+            last: daysAgo(3).toISOString(),
+            actions: [{ action: 'open', count: 1 }],
+        },
+    ]);
+});
+
+test('no folder yet is an empty summary, not an error', async () => {
+    const summary = await track.summarize(path.join(tempDir(), 'missing'));
+    assert.strictEqual(summary.total, 0);
+    assert.deepStrictEqual(summary.apps, []);
+});

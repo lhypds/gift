@@ -4,6 +4,7 @@ import Detail from './components/Event/Detail/Detail.jsx';
 import EmptyState from './components/EmptyState/EmptyState.jsx';
 import RefreshButton from './components/RefreshButton/RefreshButton.jsx';
 import InfoButton from './components/InfoButton/InfoButton.jsx';
+import MonitorButton from './components/MonitorButton/MonitorButton.jsx';
 import { POLL_MS } from './pollInterval.js';
 
 // One list for all four triggers, newest first: a webhook delivery, a clipboard
@@ -91,6 +92,7 @@ export default function App() {
       <div className="page-header">
         <h1>gift</h1>
         <div className="header-actions">
+          <MonitorButton />
           <InfoButton />
           <RefreshButton onRefresh={load} loading={refreshing} />
         </div>

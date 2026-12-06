@@ -142,6 +142,37 @@ Dashboard
 `http://127.0.0.1:3999` lists what has happened in the last 24 hours, whichever
 trigger noticed it, and what each hook printed.
 
+Tracking  
+`POST /track` is where an app reports what happened in it. The body is JSON
+with the app's name, what was done, and whatever detail is worth keeping —
+`info` may be left out:
+
+    curl -X POST http://127.0.0.1:3999/track \
+         -H 'content-type: application/json' \
+         -d '{"app": "lo", "action": "open", "info": {"page": "/"}}'
+
+A browser can send the same with `navigator.sendBeacon('/track', body)`; the
+endpoint answers any origin and reads a `text/plain` body as JSON, which is how
+a beacon arrives. The answer is `204` with nothing in it, `400` saying which
+field is missing, or `413` for a body over 16 KB.
+
+Nothing matches it and nothing runs. Each event is one line in one file per
+day, named for the server's local date:
+
+    logs/track/2026-12-06.jsonl
+    {"at":"2026-12-06T03:21:08.114Z","app":"lo","action":"open","info":{"page":"/"},"from":"::1"}
+
+`at` is the moment it arrived, in UTC like every other timestamp here; `from` is
+the address it came from. The files are plain JSON Lines, so a day is a file
+and a month is a glob — whatever counts them later decides what to count.
+
+Monitor  
+The dashboard's Monitor button is the first thing that counts them: one row per
+app, busiest first, with how many events it reported today, in the last 7 days
+and in the last 30, when the last one arrived, and how many of each action.
+It reads `GET /api/track`, which returns the same as JSON — counts only, so
+`info` and `from` never leave the files.
+
 
 Triggers
 --------

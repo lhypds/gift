@@ -18,6 +18,7 @@
 // Configuration: hooks.json (see hooks.example.json).
 // Activity log:  hooks.log (--log=FILE, or --no-log for console only).
 // Request log:   server.log (one line for every HTTP request).
+// Tracking:      logs/track/<date>.jsonl (what apps report to POST /track).
 'use strict';
 
 const fs = require('node:fs');
@@ -31,6 +32,7 @@ const {
 } = require('./utils/log.js');
 const hookRecord = require('./utils/hook.js');
 const command = require('./utils/command.js');
+const track = require('./utils/track.js');
 const triggers = require('./triggers/index.js');
 const { createRuntime } = require('./triggers/runtime.js');
 const github = require('./triggers/github/index.js');
@@ -83,7 +85,9 @@ environment (from config.json, or the real environment, which wins):
   GIFT_SERVE_LOG          Default for --log ('off' for no file)
 
 Dashboard:    GET http://HOST:PORT/
-Health check: GET http://HOST:PORT/health`);
+Health check: GET http://HOST:PORT/health
+Tracking:     POST http://HOST:PORT/track  {"app": …, "action": …, "info": …}
+              GET  http://HOST:PORT/api/track  (counts by app, last 30 days)`);
 }
 
 function parseArgs(argv) {
@@ -299,6 +303,30 @@ function createApp(config, options, runtime) {
         });
     });
 
+    // What apps report about themselves, kept one file per day under
+    // logs/track. Not a trigger: nothing matches it and nothing runs, so it is
+    // mounted whether or not hooks.json has anything in it.
+    app.use('/track', track.mount({
+        express,
+        trackLog: track.createTrackLog(options.trackLogDir),
+        log,
+        sendText,
+    }));
+
+    // The counting of those files, for the dashboard's monitor. It sits under
+    // /api and not /track on purpose: /track answers any origin, and this is
+    // the one part of tracking that reads something back.
+    app.get('/api/track', (req, res) => {
+        res.set('cache-control', 'no-store');
+        track.summarize(options.trackLogDir).then(
+            (summary) => res.json(summary),
+            (err) => {
+                log('error', `track summary failed: ${err.message}`, { dir: options.trackLogDir });
+                sendText(res, 500, 'could not read the tracking logs');
+            },
+        );
+    });
+
     // The built React app. index.html stays uncached — it names the current
     // hashed asset files, and those change on every build.
     app.use(express.static(WEB_DIST, {
@@ -442,6 +470,7 @@ function main(argv) {
         configFile,
         eventsFile: DEFAULT_EVENTS_FILE,
         responseLogDir: DEFAULT_HOOK_LOG_DIR,
+        trackLogDir: track.TRACK_LOG_DIR,
     };
     if (!settings.path.startsWith('/')) settings.path = `/${settings.path}`;
 
@@ -488,6 +517,7 @@ function main(argv) {
             log('info', `error log ${errorLogFile.path}, and ${path.join(DEFAULT_HOOK_LOG_DIR, '<hook>', 'error.log')}`);
         }
         log('info', `events ${settings.eventsFile}`);
+        log('info', `tracking POST /track → ${path.join(settings.trackLogDir, '<date>.jsonl')}`);
         if (settings.dryRun) log('warn', 'dry run — hook commands will not be executed');
         if (settings.only.length) log('warn', `only the ${settings.only.join(', ')} trigger(s) will start`);
 

@@ -1,0 +1,60 @@
+/* Five columns and a line of actions under each app need more room than the
+   shared default. */
+.wide { --modal-max-width: 720px; }
+
+.note {
+  margin: 0;
+  color: var(--muted);
+  font-size: .85rem;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: .82rem;
+}
+
+.table th,
+.table td {
+  padding: 8px 0 8px 16px;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.table th:first-child,
+.table td:first-child { padding-left: 0; }
+
+.table th {
+  font-size: .76rem;
+  font-weight: 600;
+  color: var(--muted);
+  border-bottom-color: var(--line);
+}
+
+.table tfoot td {
+  border-bottom: 0;
+  border-top: 1px solid var(--line);
+  font-weight: 600;
+}
+
+.table tbody tr:last-child td { border-bottom: 0; }
+
+.table .number {
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.app { font-weight: 600; }
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: .76rem;
+}
+
+.action { white-space: nowrap; }
