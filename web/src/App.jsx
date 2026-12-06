@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Event from './components/Event/Event.jsx';
 import Detail from './components/Event/Detail/Detail.jsx';
 import EmptyState from './components/EmptyState/EmptyState.jsx';
@@ -42,6 +42,25 @@ export default function App() {
       clearInterval(id);
     };
   }, [load]);
+
+  // Whether the page has more than fits. With nothing to scroll the whole
+  // bar is the current position, and is drawn as one; CSS alone cannot tell,
+  // so it is measured whenever the page or the window changes size.
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    const measure = () => {
+      root.dataset.overflows = String(root.scrollHeight > root.clientHeight);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(document.body);
+    window.addEventListener('resize', measure);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', measure);
+      delete root.dataset.overflows;
+    };
+  }, []);
 
   const events = data?.events;
   // Re-read the selected event from the latest poll, so output that's still
