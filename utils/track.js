@@ -7,10 +7,14 @@
 // a glob — and whatever reads them later decides what to count.
 //
 //     logs/track/2026-12-06.jsonl
-//     {"at":"2026-12-06T03:21:08.114Z","app":"lo","action":"open","info":null,"from":"::1"}
+//     {"at":"2026-12-06T03:21:08.114Z","app":"lo","action":"open","info":null,"from":"203.0.113.7"}
+//
+// `from` is the visitor's address — through a reverse proxy on this machine,
+// the one the proxy reports.
 'use strict';
 
 const fs = require('node:fs');
+const net = require('node:net');
 const path = require('node:path');
 
 const ROOT = path.resolve(__dirname, '..');
@@ -20,6 +24,9 @@ const TRACK_LOG_DIR = path.join(ROOT, 'logs', 'track');
 const MAX_LABEL = 128;
 // The whole request body. A tracking event is a few fields, not a payload.
 const BODY_LIMIT = '16kb';
+// How many addresses the ignore list holds. It is a list of one's own, not a
+// blocklist: far fewer than this is the expected case.
+const MAX_IGNORED = 500;
 // How far back the summary reads: a file per day, so this is also a file count.
 const SUMMARY_DAYS = 30;
 // What the details of one action carry: the most frequent values of a field,
@@ -51,6 +58,44 @@ function label(value, name) {
     const text = value.trim();
     if (text.length > MAX_LABEL) throw new Error(`'${name}' is longer than ${MAX_LABEL} characters`);
     return text;
+}
+
+/** One address as it is compared: trimmed, and an IPv4 one without its IPv6 wrapping. */
+function plainAddress(value) {
+    const text = String(value || '').trim();
+    return text.toLowerCase().startsWith('::ffff:') && text.includes('.') ? text.slice(7) : text;
+}
+
+function isLoopback(address) {
+    return address === '::1' || address === 'localhost' || address.startsWith('127.');
+}
+
+/**
+ * Where a request came from. Behind a reverse proxy on the same machine every
+ * connection is the proxy's own — 127.0.0.1 — and the visitor's address is in
+ * the header the proxy adds: X-Real-IP, or the last entry of X-Forwarded-For,
+ * which is the one the proxy itself wrote. Those headers are believed only
+ * when the connection is from this machine; from anywhere else they are just
+ * something the sender typed, and the connection's own address is the answer.
+ */
+function clientAddress(req) {
+    const peer = plainAddress(req.socket && req.socket.remoteAddress);
+    if (!isLoopback(peer)) return peer || null;
+    const headers = req.headers || {};
+    const real = plainAddress([].concat(headers['x-real-ip'] || [])[0]);
+    if (real) return real;
+    const forwarded = String([].concat(headers['x-forwarded-for'] || []).join(',')).split(',');
+    const last = plainAddress(forwarded[forwarded.length - 1]);
+    return last || peer || null;
+}
+
+/**
+ * The addresses whose events are left out of the counting, from the setting as
+ * written: a list, or one string with commas or spaces between them.
+ */
+function ignoreList(value) {
+    const parts = Array.isArray(value) ? value : String(value || '').split(/[\s,]+/);
+    return new Set(parts.map(plainAddress).filter(Boolean));
 }
 
 /** The day a file is named after: the server's local date, as people read a calendar. */
@@ -112,9 +157,11 @@ function lastDays(now, days) {
  * Every event in the files of the days named, handed to `visit` with the day
  * its file is named after. A day with no file is a day nothing was reported,
  * and a line that is not JSON — or has no app or action to file it under — is
- * skipped rather than failing the whole read.
+ * skipped rather than failing the whole read. So is an event from an address
+ * in `ignore`: it stays in its file and is left out of whatever is counted.
  */
-async function eachLine(dir, names, visit) {
+async function eachLine(dir, names, ignore, visit) {
+    const skip = ignore instanceof Set ? ignore : ignoreList(ignore);
     for (const day of names) {
         let text;
         try {
@@ -132,6 +179,7 @@ async function eachLine(dir, names, visit) {
                 continue;
             }
             if (!line || typeof line.app !== 'string' || typeof line.action !== 'string') continue;
+            if (skip.size && skip.has(plainAddress(line.from))) continue;
             visit(line, day);
         }
     }
@@ -142,13 +190,13 @@ async function eachLine(dir, names, visit) {
  * files were left for. Counts only: which app, which action, how many and
  * when last. What the events said is `details`' to tell, one action at a time.
  */
-async function summarize(dir = TRACK_LOG_DIR, { days = SUMMARY_DAYS, now = new Date() } = {}) {
+async function summarize(dir = TRACK_LOG_DIR, { days = SUMMARY_DAYS, now = new Date(), ignore } = {}) {
     const names = lastDays(now, days);
     const week = new Set(names.slice(0, 7));
     const today = names[0];
     const apps = new Map();
 
-    await eachLine(dir, names, (line, day) => {
+    await eachLine(dir, names, ignore, (line, day) => {
         let entry = apps.get(line.app);
         if (!entry) {
             entry = { app: line.app, today: 0, week: 0, total: 0, last: null, actions: new Map() };
@@ -186,10 +234,9 @@ async function summarize(dir = TRACK_LOG_DIR, { days = SUMMARY_DAYS, now = new D
  *
  * The apps' own helpers put `host` and `path` in every event; the two are read
  * together as `page`, which is the question an "open" is usually asked — which
- * page was opened. `from` stays in the files: the dashboard shows what was
- * done, not the address it was done from.
+ * page was opened. Each event carries the address it came from as `from`.
  */
-async function details(dir = TRACK_LOG_DIR, { app, action, days = SUMMARY_DAYS, now = new Date() } = {}) {
+async function details(dir = TRACK_LOG_DIR, { app, action, days = SUMMARY_DAYS, now = new Date(), ignore } = {}) {
     const names = lastDays(now, days);
     const fields = new Map();
     const events = [];
@@ -208,12 +255,12 @@ async function details(dir = TRACK_LOG_DIR, { app, action, days = SUMMARY_DAYS, 
         values.set(key, entry);
     }
 
-    await eachLine(dir, names, (line) => {
+    await eachLine(dir, names, ignore, (line) => {
         if (line.app !== app || line.action !== action) return;
         total += 1;
         const at = typeof line.at === 'string' ? line.at : null;
         const info = line.info && typeof line.info === 'object' && !Array.isArray(line.info) ? line.info : null;
-        events.push({ at, info: line.info === undefined ? null : line.info });
+        events.push({ at, info: line.info === undefined ? null : line.info, from: fromOf(line) });
         if (!info) return;
 
         const page = pageOf(info);
@@ -244,6 +291,66 @@ async function details(dir = TRACK_LOG_DIR, { app, action, days = SUMMARY_DAYS, 
             .sort((a, b) => (b.field === 'page') - (a.field === 'page')),
         events: events.slice(0, MAX_EVENTS),
     };
+}
+
+/**
+ * Where one app's events came from over the last `days` days: every address
+ * with how many events it sent, most first, when the last one arrived, and
+ * how many of each action. An event recorded without an address is counted
+ * under null.
+ */
+async function sources(dir = TRACK_LOG_DIR, { app, days = SUMMARY_DAYS, now = new Date(), ignore } = {}) {
+    const names = lastDays(now, days);
+    const byAddress = new Map();
+    let total = 0;
+
+    await eachLine(dir, names, ignore, (line) => {
+        if (line.app !== app) return;
+        total += 1;
+        const from = fromOf(line);
+        let entry = byAddress.get(from);
+        if (!entry) {
+            entry = { from, count: 0, last: null, actions: new Map() };
+            byAddress.set(from, entry);
+        }
+        entry.count += 1;
+        if (typeof line.at === 'string' && (!entry.last || line.at > entry.last)) entry.last = line.at;
+        entry.actions.set(line.action, (entry.actions.get(line.action) || 0) + 1);
+    });
+
+    return {
+        app,
+        days,
+        total,
+        sources: [...byAddress.values()]
+            .map((entry) => ({
+                ...entry,
+                actions: [...entry.actions]
+                    .map(([action, count]) => ({ action, count }))
+                    .sort((a, b) => b.count - a.count || a.action.localeCompare(b.action)),
+            }))
+            .sort((a, b) => b.count - a.count || String(a.from).localeCompare(String(b.from))),
+    };
+}
+
+/** The address an event was recorded with, or null when it has none. */
+function fromOf(line) {
+    return typeof line.from === 'string' && line.from ? plainAddress(line.from) : null;
+}
+
+/**
+ * One more address for `ignore` (a Set, changed in place) as asked for from
+ * the dashboard. Returns the address as it is kept; throws an Error whose
+ * message is the 400 body when it is not an IP address or the list is full.
+ */
+function addIgnored(ignore, value) {
+    const address = plainAddress(typeof value === 'string' ? value : '');
+    if (!net.isIP(address)) throw new Error("'ip' must be an IP address");
+    if (!ignore.has(address) && ignore.size >= MAX_IGNORED) {
+        throw new Error(`the ignore list is full (${MAX_IGNORED} addresses)`);
+    }
+    ignore.add(address);
+    return address;
 }
 
 /** `host` and `path` as one address, or null when the event has neither. */
@@ -285,12 +392,12 @@ function mount({ express, trackLog, log, sendText }) {
             try {
                 event = validate(req.body);
             } catch (err) {
-                log('warn', `track rejected: ${err.message}`, { from: req.socket.remoteAddress });
+                log('warn', `track rejected: ${err.message}`, { from: clientAddress(req) });
                 sendText(res, 400, err.message);
                 return;
             }
             try {
-                trackLog.record(event, { from: req.socket.remoteAddress });
+                trackLog.record(event, { from: clientAddress(req) });
             } catch (err) {
                 log('error', `track write failed: ${err.message}`, { file: trackLog.fileFor(new Date()) });
                 sendText(res, 500, 'could not record the event');
@@ -309,7 +416,7 @@ function mount({ express, trackLog, log, sendText }) {
     // eslint-disable-next-line no-unused-vars
     router.use((err, req, res, next) => {
         const status = err.status || err.statusCode || 400;
-        log('warn', `track rejected: ${err.message}`, { status, from: req.socket.remoteAddress });
+        log('warn', `track rejected: ${err.message}`, { status, from: clientAddress(req) });
         sendText(res, status, status === 413 ? `body is over ${BODY_LIMIT}` : 'body is not valid JSON');
     });
 
@@ -323,8 +430,12 @@ module.exports = {
     SUMMARY_DAYS,
     validate,
     dayOf,
+    clientAddress,
+    ignoreList,
+    addIgnored,
     createTrackLog,
     summarize,
     details,
+    sources,
     mount,
 };

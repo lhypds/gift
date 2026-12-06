@@ -29,6 +29,13 @@
             "type": "string",
             "default": "hooks.log",
             "description": "Where the server appends its log. A relative path is relative to the project folder; `off` keeps everything on the console."
+        },
+        {
+            "key": "track_ignore",
+            "env": "GIFT_TRACK_IGNORE",
+            "type": "string",
+            "default": "",
+            "description": "IP addresses the Monitor leaves out of its counts — your own, so that only visitors are counted. Several are separated by commas. The events are still recorded."
         }
     ]
 }

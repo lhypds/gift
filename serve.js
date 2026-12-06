@@ -88,7 +88,8 @@ Dashboard:    GET http://HOST:PORT/
 Health check: GET http://HOST:PORT/health
 Tracking:     POST http://HOST:PORT/track  {"app": …, "action": …, "info": …}
               GET  http://HOST:PORT/api/track  (counts by app, last 30 days)
-              GET  http://HOST:PORT/api/track/events?app=…&action=…  (what one count is made of)`);
+              GET  http://HOST:PORT/api/track/events?app=…&action=…  (what one count is made of)
+              GET  http://HOST:PORT/api/track/sources?app=…  (events by IP address)`);
 }
 
 function parseArgs(argv) {
@@ -156,7 +157,7 @@ function hooksOfType(hooks, type) {
 function accessLogMiddleware(req, res, next) {
     const startedAt = Date.now();
     const pathName = req.path;
-    const from = req.socket.remoteAddress;
+    const from = track.clientAddress(req);
     let logged = false;
     const recordRequest = (status) => {
         if (logged) return;
@@ -190,6 +191,58 @@ function securityHeaders(req, res, next) {
     res.setHeader('content-security-policy', CSP);
     res.setHeader('x-content-type-options', 'nosniff');
     next();
+}
+
+/**
+ * The track_ignore setting, read where it is kept each time it is asked for.
+ *
+ * The list is config.json's, as it is now, together with whatever the real
+ * environment named when the server started. The two have to be told apart
+ * here because loading the settings copies config.json's value into
+ * GIFT_TRACK_IGNORE: a value there equal to the file's is the file's own, and
+ * holding on to it would keep ignoring an address after it was taken out.
+ */
+function trackIgnoreSetting() {
+    const settingsFile = require('./utils/config.js');
+    const stored = () => {
+        const row = settingsFile.settings(settingsFile.GIFT).find((setting) => setting.key === 'track_ignore');
+        return row && typeof row.stored === 'string' ? row.stored : '';
+    };
+    const fromEnv = process.env.GIFT_TRACK_IGNORE || '';
+    const environment = track.ignoreList(fromEnv === stored() ? '' : fromEnv);
+
+    return {
+        current() {
+            return new Set([...environment, ...track.ignoreList(stored())]);
+        },
+        /** Add one address to the file's list. Returns it as kept. */
+        add(ip) {
+            const list = track.ignoreList(stored());
+            const address = track.addIgnored(list, ip);
+            const saved = settingsFile.set(settingsFile.GIFT, 'track_ignore', [...list].join(','));
+            if (!saved.ok) throw Object.assign(new Error(saved.error), { unsaved: true });
+            return address;
+        },
+    };
+}
+
+/**
+ * Whether a request was made by this server's own page. A browser says so
+ * itself in Sec-Fetch-Site, which a page cannot set and a proxy in front — a
+ * reverse proxy, or Vite's in development, where Origin and Host name
+ * different ports — passes through untouched. A browser too old to send it is
+ * judged by Origin against Host, and a request with neither is not a browser's.
+ */
+function sameOrigin(req) {
+    const site = req.headers['sec-fetch-site'];
+    if (site) return site === 'same-origin';
+    const origin = req.headers.origin;
+    if (!origin) return true;
+    try {
+        return new URL(origin).host === req.headers.host;
+    } catch {
+        return false;
+    }
 }
 
 function sendText(res, status, body) {
@@ -304,6 +357,11 @@ function createApp(config, options, runtime) {
         });
     });
 
+    // The addresses the monitor leaves out. Asked for on every request rather
+    // than held: the setting is the one place the list lives, so an address
+    // taken out of config.json is counted again without a restart.
+    const ignoring = options.trackIgnore || { current: () => new Set(), add: (ip) => track.addIgnored(new Set(), ip) };
+
     // What apps report about themselves, kept one file per day under
     // logs/track. Not a trigger: nothing matches it and nothing runs, so it is
     // mounted whether or not hooks.json has anything in it.
@@ -319,7 +377,7 @@ function createApp(config, options, runtime) {
     // the one part of tracking that reads something back.
     app.get('/api/track', (req, res) => {
         res.set('cache-control', 'no-store');
-        track.summarize(options.trackLogDir).then(
+        track.summarize(options.trackLogDir, { ignore: ignoring.current() }).then(
             (summary) => res.json(summary),
             (err) => {
                 log('error', `track summary failed: ${err.message}`, { dir: options.trackLogDir });
@@ -337,13 +395,60 @@ function createApp(config, options, runtime) {
             sendText(res, 400, "'app' and 'action' are required");
             return;
         }
-        track.details(options.trackLogDir, { app: name, action }).then(
+        track.details(options.trackLogDir, { app: name, action, ignore: ignoring.current() }).then(
             (details) => res.json(details),
             (err) => {
                 log('error', `track details failed: ${err.message}`, { dir: options.trackLogDir });
                 sendText(res, 500, 'could not read the tracking logs');
             },
         );
+    });
+
+    // Where one app's events came from: each address and how many it sent.
+    app.get('/api/track/sources', (req, res) => {
+        res.set('cache-control', 'no-store');
+        const { app: name } = req.query;
+        if (typeof name !== 'string' || !name) {
+            sendText(res, 400, "'app' is required");
+            return;
+        }
+        track.sources(options.trackLogDir, { app: name, ignore: ignoring.current() }).then(
+            (sources) => res.json(sources),
+            (err) => {
+                log('error', `track sources failed: ${err.message}`, { dir: options.trackLogDir });
+                sendText(res, 500, 'could not read the tracking logs');
+            },
+        );
+    });
+
+    // One more address for the monitor to leave out, from the × beside it. It
+    // is written to the track_ignore setting,
+    // which every count reads afresh; the events stay in their files, and
+    // taking the address back out of the setting brings them back.
+    //
+    // The one request here that changes anything, so it is the one that asks
+    // where it came from: a page on another site can make a browser send a
+    // POST, but not without the browser saying so.
+    app.post('/api/track/ignore', express.json({ limit: '1kb' }), (req, res) => {
+        res.set('cache-control', 'no-store');
+        if (!sameOrigin(req)) {
+            sendText(res, 403, 'cross-origin requests are not accepted');
+            return;
+        }
+        let address;
+        try {
+            address = ignoring.add(req.body && req.body.ip);
+        } catch (err) {
+            if (err.unsaved) {
+                log('error', `track ignore not saved: ${err.message}`, { ip: req.body && req.body.ip });
+                sendText(res, 500, 'the setting could not be saved');
+            } else {
+                sendText(res, 400, err.message);
+            }
+            return;
+        }
+        log('info', 'track ignores an address', { ip: address, from: track.clientAddress(req) });
+        res.json({ ip: address, ignored: [...ignoring.current()] });
     });
 
     // The built React app. index.html stays uncached — it names the current
@@ -490,6 +595,7 @@ function main(argv) {
         eventsFile: DEFAULT_EVENTS_FILE,
         responseLogDir: DEFAULT_HOOK_LOG_DIR,
         trackLogDir: track.TRACK_LOG_DIR,
+        trackIgnore: trackIgnoreSetting(),
     };
     if (!settings.path.startsWith('/')) settings.path = `/${settings.path}`;
 

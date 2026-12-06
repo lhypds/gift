@@ -275,8 +275,38 @@ test('the details of an action count each field by value, with host and path as 
     assert.deepStrictEqual(details.events[0], {
         at: now.toISOString(),
         info: { host: 'gcc3.com', path: '/rab', landing: true },
+        from: '::1',
     });
-    assert.ok(!JSON.stringify(details).includes('::1'));
+});
+
+test('the sources of an app add its events up by address', async () => {
+    const dir = tempDir();
+    const trackLog = track.createTrackLog(dir);
+    const now = new Date(2026, 11, 6, 12, 0, 0);
+    const earlier = new Date(2026, 11, 5, 12, 0, 0);
+    trackLog.record({ app: 'lo', action: 'open' }, { now: earlier, from: '203.0.113.7' });
+    trackLog.record({ app: 'lo', action: 'open' }, { now, from: '::ffff:203.0.113.7' });
+    trackLog.record({ app: 'lo', action: 'save' }, { now: earlier, from: '203.0.113.7' });
+    trackLog.record({ app: 'lo', action: 'open' }, { now: earlier, from: '198.51.100.4' });
+    trackLog.record({ app: 'lo', action: 'open' }, { now: earlier, from: '192.0.2.1' });
+    trackLog.record({ app: 'tm', action: 'open' }, { now, from: '198.51.100.4' });
+
+    const sources = await track.sources(dir, { app: 'lo', now, ignore: ['192.0.2.1'] });
+    assert.strictEqual(sources.total, 4);
+    assert.deepStrictEqual(sources.sources, [
+        {
+            from: '203.0.113.7',
+            count: 3,
+            last: now.toISOString(),
+            actions: [{ action: 'open', count: 2 }, { action: 'save', count: 1 }],
+        },
+        {
+            from: '198.51.100.4',
+            count: 1,
+            last: earlier.toISOString(),
+            actions: [{ action: 'open', count: 1 }],
+        },
+    ]);
 });
 
 test('the details of an action nobody reported are empty, not an error', async () => {
@@ -284,4 +314,45 @@ test('the details of an action nobody reported are empty, not an error', async (
     assert.strictEqual(details.total, 0);
     assert.deepStrictEqual(details.fields, []);
     assert.deepStrictEqual(details.events, []);
+});
+
+// ------------------------------------------------------------ addresses ---
+
+test('behind a local proxy the address is the one the proxy reports', () => {
+    const req = (remoteAddress, headers = {}) => ({ socket: { remoteAddress }, headers });
+    assert.strictEqual(track.clientAddress(req('127.0.0.1', { 'x-real-ip': '203.0.113.7' })), '203.0.113.7');
+    assert.strictEqual(
+        track.clientAddress(req('::ffff:127.0.0.1', { 'x-forwarded-for': '10.0.0.1, 203.0.113.7' })),
+        '203.0.113.7',
+    );
+    assert.strictEqual(track.clientAddress(req('::1')), '::1');
+    // Not from this machine: the headers are only what the sender typed.
+    assert.strictEqual(track.clientAddress(req('::ffff:198.51.100.4', { 'x-real-ip': '203.0.113.7' })), '198.51.100.4');
+});
+
+test('events from an ignored address are left out of the summary and the details', async () => {
+    const dir = tempDir();
+    const trackLog = track.createTrackLog(dir);
+    const now = new Date(2026, 11, 6, 12, 0, 0);
+    trackLog.record({ app: 'lo', action: 'open', info: { path: '/' } }, { now, from: '203.0.113.7' });
+    trackLog.record({ app: 'lo', action: 'open', info: { path: '/me' } }, { now, from: '198.51.100.4' });
+    trackLog.record({ app: 'tm', action: 'open' }, { now, from: '198.51.100.4' });
+
+    const ignore = track.ignoreList(' 198.51.100.4, 192.0.2.1 ');
+    const summary = await track.summarize(dir, { now, ignore });
+    assert.strictEqual(summary.total, 1);
+    assert.deepStrictEqual(summary.apps.map((entry) => entry.app), ['lo']);
+
+    const details = await track.details(dir, { app: 'lo', action: 'open', now, ignore });
+    assert.strictEqual(details.total, 1);
+    assert.deepStrictEqual(details.events.map((event) => event.info.path), ['/']);
+});
+
+test('an address added to the ignore list has to be an IP address', () => {
+    const ignore = track.ignoreList('198.51.100.4');
+    assert.strictEqual(track.addIgnored(ignore, ' ::ffff:203.0.113.7 '), '203.0.113.7');
+    assert.strictEqual(track.addIgnored(ignore, '2001:db8::1f'), '2001:db8::1f');
+    assert.deepStrictEqual([...ignore], ['198.51.100.4', '203.0.113.7', '2001:db8::1f']);
+    assert.throws(() => track.addIgnored(ignore, 'not an address'), /must be an IP address/);
+    assert.throws(() => track.addIgnored(ignore, undefined), /must be an IP address/);
 });

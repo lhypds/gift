@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ActionButton, Modal } from '@ui/index.js';
 import { POLL_MS } from '../../pollInterval.js';
 import styles from './MonitorButton.module.css';
@@ -6,7 +6,8 @@ import styles from './MonitorButton.module.css';
 // What each app has reported to POST /track, in two panes. On the left the
 // apps, busiest first, one of them selected; on the right that app's counts,
 // its actions, and what the selected action's count is made of — which pages
-// an "open" opened. Polls like the hooks panel does — only while the modal is
+// an "open" opened, and from which address. The last button, "ip source", adds
+// the app's events up by the address they came from instead. Polls like the hooks panel does — only while the modal is
 // open — and the button beside the close button asks again straight away.
 
 function ago(iso) {
@@ -33,7 +34,7 @@ function infoText(info) {
   return [page, ...others].filter(Boolean).join('  ');
 }
 
-function Details({ details, error }) {
+function Details({ details, error, onIgnore }) {
   if (error) return <p className={styles.note}>{error}</p>;
   if (!details) return <p className={styles.note}>Loading…</p>;
   if (details.total === 0) return <p className={styles.note}>Nothing in the last {details.days} days.</p>;
@@ -68,12 +69,63 @@ function Details({ details, error }) {
             // eslint-disable-next-line react/no-array-index-key
             <li key={index}>
               <span className={styles.value} title={JSON.stringify(event.info)}>{infoText(event.info) || '—'}</span>
+              <Address from={event.from} onIgnore={onIgnore} />
               <span className={styles.when} title={event.at ?? undefined}>{ago(event.at)}</span>
             </li>
           ))}
         </ul>
       </div>
     </>
+  );
+}
+
+// An address, with a × that shows when it is pointed at: pressing it adds the
+// address to the track_ignore setting, and its events leave every count.
+function Address({ from, onIgnore }) {
+  if (!from) return <span className={styles.from}>—</span>;
+  return (
+    <span className={styles.from}>
+      {from}
+      <button
+        type="button"
+        className={styles.ignore}
+        aria-label={`Ignore ${from}`}
+        title={`Ignore events from ${from}`}
+        onClick={() => onIgnore(from)}
+      >
+        ×
+      </button>
+    </span>
+  );
+}
+
+// What the "ip source" button is picked as: not an action any app could
+// report, since a label cannot be empty.
+const SOURCES = '';
+
+// One app's events by the address they came from, most first.
+function Sources({ sources, error, onIgnore }) {
+  if (error) return <p className={styles.note}>{error}</p>;
+  if (!sources) return <p className={styles.note}>Loading…</p>;
+  if (sources.total === 0) return <p className={styles.note}>Nothing in the last {sources.days} days.</p>;
+  return (
+    <div className={styles.field}>
+      <div className={styles.fieldName}>
+        {sources.sources.length} {sources.sources.length === 1 ? 'address' : 'addresses'}, {sources.total} events
+      </div>
+      <ul className={styles.values}>
+        {sources.sources.map(({ from, count, last, actions }) => (
+          <li key={from ?? ''}>
+            <Address from={from} onIgnore={onIgnore} />
+            <span className={styles.value}>
+              {actions.map((item) => `${item.action} ${item.count}`).join('  ')}
+            </span>
+            <span className={styles.count}>{count}</span>
+            <span className={styles.when} title={last ?? undefined}>{ago(last)}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -113,26 +165,31 @@ export default function MonitorButton() {
 
   const apps = summary?.apps ?? [];
   const current = apps.find((entry) => entry.app === pickedApp) ?? apps[0] ?? null;
-  const action = current
+  const bySource = pickedAction === SOURCES;
+  const action = current && !bySource
     ? (current.actions.find((item) => item.action === pickedAction) ?? current.actions[0])?.action ?? null
     : null;
+  // What the right pane is showing: one action's details, or the sources.
+  const view = bySource ? SOURCES : action;
   const appName = current?.app ?? null;
 
   // The details are counted from the same files as the summary, so they are
   // asked for again whenever it is: a count and its breakdown that disagree
   // would be worse than either being a poll behind.
   useEffect(() => {
-    if (!open || !appName || !action) return undefined;
+    if (!open || !appName || view === null) return undefined;
     let stale = false;
-    const query = new URLSearchParams({ app: appName, action });
-    fetch(`/api/track/events?${query}`, { cache: 'no-store' })
+    const url = view === SOURCES
+      ? `/api/track/sources?${new URLSearchParams({ app: appName })}`
+      : `/api/track/events?${new URLSearchParams({ app: appName, action: view })}`;
+    fetch(url, { cache: 'no-store' })
       .then((res) => {
         if (!res.ok) throw new Error(String(res.status));
         return res.json();
       })
       .then((json) => {
         if (stale) return;
-        setDetails(json);
+        setDetails({ ...json, view });
         setDetailsError(null);
       })
       .catch(() => {
@@ -141,10 +198,40 @@ export default function MonitorButton() {
     return () => {
       stale = true;
     };
-  }, [open, appName, action, summary]);
+  }, [open, appName, view, summary]);
 
   // What is on screen belongs to another action until its own answer arrives.
-  const shown = details && details.app === appName && details.action === action ? details : null;
+  const shown = details && details.app === appName && details.view === view ? details : null;
+
+  // Whether the right pane has more than fits. With nothing to scroll the
+  // whole bar is the current position, and is drawn as one; CSS alone cannot
+  // tell, so it is measured after each render that may have changed it, and
+  // when the window — and with it the pane — changes size.
+  const detailRef = useRef(null);
+  const [overflows, setOverflows] = useState(false);
+  useLayoutEffect(() => {
+    const el = detailRef.current;
+    if (!el) return undefined;
+    const measure = () => setOverflows(el.scrollHeight > el.clientHeight);
+    measure();
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  }, [open, shown, view, appName, detailsError]);
+
+  // The × beside an address. The summary is asked for again afterwards, and
+  // the details follow it, so every count drops what that address sent.
+  const ignore = (ip) => {
+    fetch('/api/track/ignore', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ ip }),
+    })
+      .then((res) => {
+        if (!res.ok) throw new Error(String(res.status));
+        return load();
+      })
+      .catch(() => setDetailsError(`Could not ignore ${ip}.`));
+  };
 
   const pickApp = (name) => {
     setPickedApp(name);
@@ -184,6 +271,7 @@ export default function MonitorButton() {
         </svg>
       </ActionButton>
       <Modal isOpen={open} onClose={() => setOpen(false)} title="Monitor" closeOnOverlay className={styles.wide} headerActions={refresh}>
+        <div className={styles.body}>
         {error && <p className={styles.note}>{error}</p>}
         {!error && !summary && <p className={styles.note}>Loading…</p>}
         {!error && summary && apps.length === 0 && (
@@ -207,7 +295,7 @@ export default function MonitorButton() {
                 </li>
               ))}
             </ul>
-            <div className={styles.detail}>
+            <div ref={detailRef} className={styles.detail} data-overflows={overflows}>
               <dl className={styles.stats}>
                 <div><dt>Today</dt><dd>{current.today}</dd></div>
                 <div><dt>7 days</dt><dd>{current.week}</dd></div>
@@ -226,11 +314,22 @@ export default function MonitorButton() {
                     {item.action} {item.count}
                   </button>
                 ))}
+                <button
+                  type="button"
+                  className={`${styles.action} ${styles.sourceButton}`}
+                  aria-pressed={bySource}
+                  onClick={() => pickAction(SOURCES)}
+                >
+                  ip source
+                </button>
               </div>
-              <Details details={shown} error={shown ? null : detailsError} />
+              {bySource
+                ? <Sources sources={shown} error={detailsError} onIgnore={ignore} />
+                : <Details details={shown} error={detailsError} onIgnore={ignore} />}
             </div>
           </div>
         )}
+        </div>
       </Modal>
     </>
   );

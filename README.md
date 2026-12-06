@@ -163,7 +163,9 @@ day, named for the server's local date:
     {"at":"2026-12-06T03:21:08.114Z","app":"lo","action":"open","info":{"page":"/"},"from":"::1"}
 
 `at` is the moment it arrived, in UTC like every other timestamp here; `from` is
-the address it came from. The files are plain JSON Lines, so a day is a file
+the address it came from. Behind a reverse proxy on the same machine that is
+the visitor's address as the proxy reports it (`X-Real-IP`, or the last entry
+of `X-Forwarded-For`), not the proxy's own `127.0.0.1`. The files are plain JSON Lines, so a day is a file
 and a month is a glob — whatever counts them later decides what to count.
 
 Monitor  
@@ -178,7 +180,24 @@ and in the last 30, and a button for each action with its count. Pressing
 languages — every field of `info` counted by its value, with `host` and `path`
 read together as `page`, and the newest events underneath as they were sent.
 That is
-`GET /api/track/events?app=lo&action=open`. `from` never leaves the files.
+`GET /api/track/events?app=lo&action=open`.
+
+Each of those events shows the IP address it came from, and the last button,
+`ip source`, adds them up for the whole app: every address with how many
+events it sent, when the last one arrived, and how many of each action —
+`GET /api/track/sources?app=lo`.
+
+To count visitors and not yourself, name your own address in the
+`track_ignore` setting (`gift config`, or `GIFT_TRACK_IGNORE`) — several are
+separated by commas. Events from those addresses are still recorded; the
+Monitor leaves them out, and counts them again as soon as the address is taken
+back out of the setting — `config.json` is read each time, no restart needed.
+(`GIFT_TRACK_IGNORE` in the environment is read once, when the server starts.)
+
+The Monitor can add to that setting itself: pointing at an address shows a ×
+beside it, and pressing it ignores that address from then on —
+`POST /api/track/ignore` with `{"ip": "203.0.113.7"}`, which also writes the
+setting. Taking an address back out is done in the setting.
 
 
 Triggers
