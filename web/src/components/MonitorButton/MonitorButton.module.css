@@ -31,7 +31,6 @@
   margin: 0;
   padding: 0;
   list-style: none;
-  overflow-y: auto;
 }
 
 /* No gap: each item sits on the one above, sharing its border. */
@@ -91,8 +90,6 @@
   min-width: 0;
   padding: 12px 16px;
   border: 1px solid var(--line);
-  /* Always there, so the content does not shift when it comes and goes. */
-  overflow-y: scroll;
 }
 
 .stats {
@@ -215,42 +212,6 @@
   min-width: 64px;
   text-align: right;
   color: var(--muted);
-}
-
-/* Each pane's scrollbar, drawn in the same two colours as everything else:
-   reversed — an ink track, and the current position on it in the surface's
-   colour, with a line between it and the content. Square. */
-.apps::-webkit-scrollbar,
-.detail::-webkit-scrollbar { width: 10px; }
-
-.apps::-webkit-scrollbar-track,
-.detail::-webkit-scrollbar-track {
-  background: var(--ink);
-}
-
-/* Nothing to scroll: the whole bar is the current position. */
-.detail[data-overflows="false"]::-webkit-scrollbar-track {
-  background: var(--surface);
-  border-left: 1px solid var(--ink);
-}
-
-.apps::-webkit-scrollbar-thumb,
-.detail::-webkit-scrollbar-thumb {
-  background: var(--surface);
-  /* Only towards the content: the pane's own border frames the other sides. */
-  border-left: 1px solid var(--ink);
-  border-radius: 0;
-}
-
-/* Browsers without those pieces take the two colours and choose the rest. */
-@supports not selector(::-webkit-scrollbar) {
-  .apps,
-  .detail {
-    scrollbar-width: thin;
-    scrollbar-color: var(--surface) var(--ink);
-  }
-
-  .detail[data-overflows="false"] { scrollbar-color: var(--surface) var(--surface); }
 }
 
 /* Too narrow for two panes: the apps go on top, in a row that wraps. */

@@ -5,6 +5,7 @@ import EmptyState from './components/EmptyState/EmptyState.jsx';
 import RefreshButton from './components/RefreshButton/RefreshButton.jsx';
 import InfoButton from './components/InfoButton/InfoButton.jsx';
 import MonitorButton from './components/MonitorButton/MonitorButton.jsx';
+import { ScrollArea } from '@ui/index.js';
 import { POLL_MS } from './pollInterval.js';
 
 // One list for all four triggers, newest first: a webhook delivery, a clipboard
@@ -62,6 +63,14 @@ export default function App() {
     };
   }, []);
 
+  // The page scrolls inside its own area, not the window, so the keys that
+  // scroll — arrows, Page Up and Down — need it to have the keyboard from the
+  // start. A click anywhere inside gives it back.
+  const pageRef = useRef(null);
+  useEffect(() => {
+    pageRef.current?.focus({ preventScroll: true });
+  }, []);
+
   const events = data?.events;
   // Re-read the selected event from the latest poll, so output that's still
   // streaming in appears in an already-open modal. An event with no id (the
@@ -107,6 +116,7 @@ export default function App() {
   }, [events, selected, cursor]);
 
   return (
+    <ScrollArea ref={pageRef} always invert className="page" tabIndex={-1}>
     <main>
       <div className="page-header">
         <h1>gift</h1>
@@ -134,5 +144,6 @@ export default function App() {
 
       <Detail event={selectedEvent} onClose={() => setSelected(null)} />
     </main>
+    </ScrollArea>
   );
 }

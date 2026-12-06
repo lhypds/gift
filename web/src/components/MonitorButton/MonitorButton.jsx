@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ActionButton, Modal } from '@ui/index.js';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ActionButton, Modal, ScrollArea } from '@ui/index.js';
 import { POLL_MS } from '../../pollInterval.js';
 import styles from './MonitorButton.module.css';
 
@@ -203,21 +203,6 @@ export default function MonitorButton() {
   // What is on screen belongs to another action until its own answer arrives.
   const shown = details && details.app === appName && details.view === view ? details : null;
 
-  // Whether the right pane has more than fits. With nothing to scroll the
-  // whole bar is the current position, and is drawn as one; CSS alone cannot
-  // tell, so it is measured after each render that may have changed it, and
-  // when the window — and with it the pane — changes size.
-  const detailRef = useRef(null);
-  const [overflows, setOverflows] = useState(false);
-  useLayoutEffect(() => {
-    const el = detailRef.current;
-    if (!el) return undefined;
-    const measure = () => setOverflows(el.scrollHeight > el.clientHeight);
-    measure();
-    window.addEventListener('resize', measure);
-    return () => window.removeEventListener('resize', measure);
-  }, [open, shown, view, appName, detailsError]);
-
   // The × beside an address. The summary is asked for again afterwards, and
   // the details follow it, so every count drops what that address sent.
   const ignore = (ip) => {
@@ -279,7 +264,7 @@ export default function MonitorButton() {
         )}
         {!error && summary && current && (
           <div className={styles.panes}>
-            <ul className={styles.apps} aria-label="Apps">
+            <ScrollArea as="ul" className={styles.apps} aria-label="Apps">
               {apps.map((entry) => (
                 <li key={entry.app}>
                   <button
@@ -294,8 +279,8 @@ export default function MonitorButton() {
                   </button>
                 </li>
               ))}
-            </ul>
-            <div ref={detailRef} className={styles.detail} data-overflows={overflows}>
+            </ScrollArea>
+            <ScrollArea always className={styles.detail}>
               <dl className={styles.stats}>
                 <div><dt>Today</dt><dd>{current.today}</dd></div>
                 <div><dt>7 days</dt><dd>{current.week}</dd></div>
@@ -326,7 +311,7 @@ export default function MonitorButton() {
               {bySource
                 ? <Sources sources={shown} error={detailsError} onIgnore={ignore} />
                 : <Details details={shown} error={detailsError} onIgnore={ignore} />}
-            </div>
+            </ScrollArea>
           </div>
         )}
         </div>
