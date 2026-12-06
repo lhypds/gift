@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Event from './components/Event/Event.jsx';
 import Detail from './components/Event/Detail/Detail.jsx';
 import EmptyState from './components/EmptyState/EmptyState.jsx';
@@ -43,25 +43,6 @@ export default function App() {
       clearInterval(id);
     };
   }, [load]);
-
-  // Whether the page has more than fits. With nothing to scroll the whole
-  // bar is the current position, and is drawn as one; CSS alone cannot tell,
-  // so it is measured whenever the page or the window changes size.
-  useLayoutEffect(() => {
-    const root = document.documentElement;
-    const measure = () => {
-      root.dataset.overflows = String(root.scrollHeight > root.clientHeight);
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(document.body);
-    window.addEventListener('resize', measure);
-    return () => {
-      observer.disconnect();
-      window.removeEventListener('resize', measure);
-      delete root.dataset.overflows;
-    };
-  }, []);
 
   // The page scrolls inside its own area, not the window, so the keys that
   // scroll — arrows, Page Up and Down — need it to have the keyboard from the
