@@ -27,10 +27,18 @@ export default forwardRef(function ScrollArea({
   // changes size.
   const ref = useRef(null);
   const [overflows, setOverflows] = useState(false);
+  // Whether the bar takes room of its own beside the content — it does not
+  // where bars are laid over the content and fade away, as on a Mac.
+  const [hasBar, setHasBar] = useState(false);
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return undefined;
-    const measure = () => setOverflows(el.scrollHeight > el.clientHeight);
+    const measure = () => {
+      setOverflows(el.scrollHeight > el.clientHeight);
+      const style = getComputedStyle(el);
+      const borders = parseFloat(style.borderLeftWidth) + parseFloat(style.borderRightWidth);
+      setHasBar(el.offsetWidth - el.clientWidth - borders > 0);
+    };
     measure();
     window.addEventListener('resize', measure);
     return () => window.removeEventListener('resize', measure);
@@ -48,7 +56,7 @@ export default forwardRef(function ScrollArea({
     .join(' ');
 
   return (
-    <Tag ref={setRef} className={classes} data-overflows={overflows} {...rest}>
+    <Tag ref={setRef} className={classes} data-overflows={overflows} data-bar={hasBar} {...rest}>
       {children}
     </Tag>
   );

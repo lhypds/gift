@@ -43,4 +43,15 @@
 
   .invert,
   .invert[data-overflows="false"] { scrollbar-color: var(--ink) var(--surface); }
+
+  /* Nothing inside such a bar can be given a border, so the line between it
+     and the content is drawn by the area instead: a background is placed
+     within the padding, and the padding ends where the bar begins. Only
+     where the bar has room of its own — there is no edge to draw otherwise. */
+  .area[data-bar="true"] {
+    background-image: linear-gradient(var(--ink), var(--ink));
+    background-size: 1px 100%;
+    background-position: right top;
+    background-repeat: no-repeat;
+  }
 }
