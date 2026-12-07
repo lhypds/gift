@@ -32,8 +32,12 @@
 
 .invert::-webkit-scrollbar-thumb { background: var(--ink); }
 
-/* Browsers without those pieces take the two colours and choose the rest. */
-@supports not selector(::-webkit-scrollbar) {
+/* Firefox has none of those pieces and takes the two colours and chooses the
+   rest. It is asked for by something only it has: it accepts any ::-webkit-
+   selector as valid without acting on it, so asking whether that selector is
+   supported says yes; and these two properties, given to the others, would
+   switch the pieces above off. */
+@supports (-moz-appearance: none) {
   .area {
     scrollbar-width: thin;
     scrollbar-color: var(--surface) var(--ink);
