@@ -1,61 +1,57 @@
-.area { overflow-y: auto; }
-
-.always { overflow-y: scroll; }
-
-/* An ink track, and the current position on it in the surface's colour, with
-   a line between it and the content. Square. */
-.area::-webkit-scrollbar { width: 10px; }
-
-.area::-webkit-scrollbar-track { background: var(--ink); }
-
-.area::-webkit-scrollbar-thumb {
-  background: var(--surface);
-  /* Only towards the content: whatever frames the area has the other sides. */
-  border-left: 1px solid var(--ink);
-  border-radius: 0;
+/* The content and, beside it, the bar. */
+.area {
+  display: flex;
+  min-height: 0;
 }
 
-/* Nothing to scroll: the whole bar is the current position. */
-.area[data-overflows="false"]::-webkit-scrollbar-track {
+/* What scrolls. The browser's own bar is hidden; the one below stands in. */
+.view {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: scroll;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.view::-webkit-scrollbar { display: none; }
+
+/* Given the keyboard so that its keys scroll, not to be acted on. */
+.view:focus { outline: none; }
+
+/* An ink track, and the current position on it in the surface's colour, with
+   a line between it and the content. Square. Only there while there is
+   something to scroll, unless it is always there. */
+.bar {
+  display: none;
+  flex: 0 0 10px;
+  background: var(--ink);
+  cursor: default;
+  user-select: none;
+  touch-action: none;
+}
+
+.always > .bar,
+.area[data-overflows="true"] > .bar { display: block; }
+
+.thumb {
   background: var(--surface);
+  /* Only towards the content: whatever frames the area has the other sides. */
   border-left: 1px solid var(--ink);
 }
 
 /* Inverted: the track is the surface, with the line still towards the
-   content, and the current position on it is ink. With nothing to scroll the
-   track alone is left — the bar never turns solid ink. */
-.invert::-webkit-scrollbar-track,
-.invert[data-overflows="false"]::-webkit-scrollbar-track {
+   content, and the current position on it is ink. */
+.invert > .bar {
   background: var(--surface);
   border-left: 1px solid var(--ink);
 }
 
-.invert::-webkit-scrollbar-thumb { background: var(--ink); }
-
-/* Firefox has none of those pieces and takes the two colours and chooses the
-   rest. It is asked for by something only it has: it accepts any ::-webkit-
-   selector as valid without acting on it, so asking whether that selector is
-   supported says yes; and these two properties, given to the others, would
-   switch the pieces above off. */
-@supports (-moz-appearance: none) {
-  .area {
-    scrollbar-width: thin;
-    scrollbar-color: var(--surface) var(--ink);
-  }
-
-  .area[data-overflows="false"] { scrollbar-color: var(--surface) var(--surface); }
-
-  .invert,
-  .invert[data-overflows="false"] { scrollbar-color: var(--ink) var(--surface); }
-
-  /* Nothing inside such a bar can be given a border, so the line between it
-     and the content is drawn by the area instead: a background is placed
-     within the padding, and the padding ends where the bar begins. Only
-     where the bar has room of its own — there is no edge to draw otherwise. */
-  .area[data-bar="true"] {
-    background-image: linear-gradient(var(--ink), var(--ink));
-    background-size: 1px 100%;
-    background-position: right top;
-    background-repeat: no-repeat;
-  }
+.invert > .bar > .thumb {
+  background: var(--ink);
+  border-left: 0;
 }
+
+/* With nothing to scroll the track alone is left — the bar never turns solid
+   ink. */
+.invert[data-overflows="false"] > .bar > .thumb { visibility: hidden; }

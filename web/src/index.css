@@ -22,7 +22,7 @@ body {
 }
 /* The whole page: as tall as the window, scrolling inside itself, so its
    scrollbar is the app's own and stays put behind a modal. */
-.page { height: 100vh; height: 100dvh; outline: none; }
+.page { height: 100vh; height: 100dvh; }
 main { width: min(680px, calc(100% - 32px)); margin: 0 auto; padding: 32px 0 32px; }
 h1 { margin: 0; font: 700 28px/1.2 "Fira Code", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: -.02em; }
 code { padding: .15em .42em; background: var(--soft); color: var(--ink); font: .88em ui-monospace, SFMono-Regular, Menlo, monospace; }

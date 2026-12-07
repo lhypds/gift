@@ -264,7 +264,7 @@ export default function MonitorButton() {
         )}
         {!error && summary && current && (
           <div className={styles.panes}>
-            <ScrollArea as="ul" className={styles.apps} aria-label="Apps">
+            <ScrollArea as="ul" className={styles.apps} contentClassName={styles.appList} aria-label="Apps">
               {apps.map((entry) => (
                 <li key={entry.app}>
                   <button
@@ -280,7 +280,7 @@ export default function MonitorButton() {
                 </li>
               ))}
             </ScrollArea>
-            <ScrollArea always className={styles.detail}>
+            <ScrollArea always className={styles.detail} contentClassName={styles.detailBody}>
               <dl className={styles.stats}>
                 <div><dt>Today</dt><dd>{current.today}</dd></div>
                 <div><dt>7 days</dt><dd>{current.week}</dd></div>
