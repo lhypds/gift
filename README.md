@@ -29,6 +29,7 @@ From a checkout instead
 ./setup.sh
 ./install.sh
 ```
+Setup requires Node.js 18.12 or newer and pnpm; the project pins pnpm 10.
 
 On Windows, from cmd or PowerShell in the checkout  
 ```

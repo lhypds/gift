@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Preparation for ./install.sh: check Node.js >= 18, check the tools the
+# Preparation for ./install.sh: check Node.js >= 18.12, check the tools the
 # functions need, and create config.json and hooks.json.
 # Does not install the global `gift` command — run ./install.sh after this.
 set -euo pipefail
@@ -8,19 +8,20 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$ROOT_DIR"
 
 MIN_NODE_MAJOR=18
+MIN_NODE_MINOR=12
 
 NODE=""
 for cmd in "${NODE_BIN:-}" node; do
     [ -z "$cmd" ] && continue
     command -v "$cmd" >/dev/null 2>&1 || continue
-    if "$cmd" -e "process.exit(Number(process.versions.node.split('.')[0]) >= $MIN_NODE_MAJOR ? 0 : 1)" 2>/dev/null; then
+    if "$cmd" -e "const [major, minor] = process.versions.node.split('.').map(Number); process.exit(major > $MIN_NODE_MAJOR || (major === $MIN_NODE_MAJOR && minor >= $MIN_NODE_MINOR) ? 0 : 1)" 2>/dev/null; then
         NODE="$cmd"
         break
     fi
 done
 
 if [ -z "$NODE" ]; then
-    echo "error: need Node.js >= $MIN_NODE_MAJOR for this project." >&2
+    echo "error: need Node.js >= $MIN_NODE_MAJOR.$MIN_NODE_MINOR to run setup." >&2
     echo "  macOS:         brew install node" >&2
     echo "  nvm:           nvm install --lts" >&2
     echo "  or point at one explicitly: NODE_BIN=/opt/homebrew/bin/node ./setup.sh" >&2
