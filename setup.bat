@@ -1,5 +1,5 @@
 @echo off
-rem Preparation for install.bat on Windows: check Node.js >= 18, check the tools
+rem Preparation for install.bat on Windows: check Node.js >= 18.12, check the tools
 rem the functions need, and create config.json and hooks.json.
 rem Does not install the global `gift` command - run install.bat after this.
 setlocal EnableExtensions
@@ -9,6 +9,7 @@ if "%ROOT_DIR:~-1%"=="\" set "ROOT_DIR=%ROOT_DIR:~0,-1%"
 cd /d "%ROOT_DIR%"
 
 set "MIN_NODE_MAJOR=18"
+set "MIN_NODE_MINOR=12"
 
 rem NODE_BIN if it is new enough, otherwise the first node on PATH.
 set "NODE="
@@ -16,7 +17,7 @@ if defined NODE_BIN call :try_node "%NODE_BIN%"
 if not defined NODE for /f "delims=" %%n in ('where node 2^>nul') do if not defined NODE call :try_node "%%n"
 
 if not defined NODE (
-    echo error: need Node.js ^>= %MIN_NODE_MAJOR% for this project. 1>&2
+    echo error: need Node.js ^>= %MIN_NODE_MAJOR%.%MIN_NODE_MINOR% to run setup. 1>&2
     echo   winget:        winget install OpenJS.NodeJS.LTS 1>&2
     echo   nvm-windows:   nvm install lts 1>&2
     echo   or point at one explicitly: set NODE_BIN=C:\path\to\node.exe 1>&2
@@ -138,7 +139,7 @@ echo     install.bat
 exit /b 0
 
 :try_node
-"%~1" -e "process.exit(Number(process.versions.node.split('.')[0]) >= %MIN_NODE_MAJOR% ? 0 : 1)" >nul 2>nul
+"%~1" -e "const [major, minor] = process.versions.node.split('.').map(Number); process.exit(major > %MIN_NODE_MAJOR% || (major === %MIN_NODE_MAJOR% && minor >= %MIN_NODE_MINOR%) ? 0 : 1)" >nul 2>nul
 if not errorlevel 1 set "NODE=%~1"
 exit /b 0
 
