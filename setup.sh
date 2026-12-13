@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Preparation for ./install.sh: check Node.js >= 18.12, check the tools the
+# Preparation for ./install.sh: find Node.js >= 18.12 or install it, check the tools the
 # functions need, and create config.json and hooks.json.
 # Does not install the global `gift` command — run ./install.sh after this.
 set -euo pipefail
@@ -10,29 +10,69 @@ cd "$ROOT_DIR"
 MIN_NODE_MAJOR=18
 MIN_NODE_MINOR=12
 
-NODE=""
-for cmd in "${NODE_BIN:-}" node; do
-    [ -z "$cmd" ] && continue
-    command -v "$cmd" >/dev/null 2>&1 || continue
-    if "$cmd" -e "const [major, minor] = process.versions.node.split('.').map(Number); process.exit(major > $MIN_NODE_MAJOR || (major === $MIN_NODE_MAJOR && minor >= $MIN_NODE_MINOR) ? 0 : 1)" 2>/dev/null; then
-        NODE="$cmd"
-        break
-    fi
-done
+# Sets NODE to NODE_BIN if it is new enough, otherwise to the node on PATH.
+find_node() {
+    NODE=""
+    local cmd
+    for cmd in "${NODE_BIN:-}" node; do
+        [ -z "$cmd" ] && continue
+        command -v "$cmd" >/dev/null 2>&1 || continue
+        if "$cmd" -e "const [major, minor] = process.versions.node.split('.').map(Number); process.exit(major > $MIN_NODE_MAJOR || (major === $MIN_NODE_MAJOR && minor >= $MIN_NODE_MINOR) ? 0 : 1)" 2>/dev/null; then
+            NODE="$cmd"
+            return 0
+        fi
+    done
+    return 1
+}
 
-if [ -z "$NODE" ]; then
-    echo "error: need Node.js >= $MIN_NODE_MAJOR.$MIN_NODE_MINOR to run setup." >&2
+# Root already, or through sudo — a system package manager needs one of them.
+as_root() {
+    if [ "$(id -u)" -eq 0 ]; then
+        "$@"
+    elif command -v sudo >/dev/null 2>&1; then
+        sudo "$@"
+    else
+        echo "    cannot run '$*': not root and no sudo" >&2
+        return 1
+    fi
+}
+
+# Installs Node.js with whatever package manager the machine has. Best effort:
+# the caller checks again afterwards, since a distribution's own package can
+# still be older than the minimum.
+install_node() {
+    if command -v brew >/dev/null 2>&1; then
+        echo "==> Installing Node.js (brew install node)"
+        brew install node
+    elif command -v apt-get >/dev/null 2>&1; then
+        echo "==> Installing Node.js (apt-get install nodejs npm)"
+        as_root apt-get update && as_root apt-get install -y nodejs npm
+    elif command -v dnf >/dev/null 2>&1; then
+        echo "==> Installing Node.js (dnf install nodejs npm)"
+        as_root dnf install -y nodejs npm
+    elif command -v pacman >/dev/null 2>&1; then
+        echo "==> Installing Node.js (pacman -S nodejs npm)"
+        as_root pacman -S --needed --noconfirm nodejs npm
+    elif command -v apk >/dev/null 2>&1; then
+        echo "==> Installing Node.js (apk add nodejs npm)"
+        as_root apk add nodejs npm
+    else
+        echo "    no known package manager to install Node.js with" >&2
+        return 1
+    fi
+}
+
+if ! find_node; then
+    echo "==> Node.js >= $MIN_NODE_MAJOR.$MIN_NODE_MINOR not found"
+    install_node || true
+    hash -r
+fi
+
+if [ -z "$NODE" ] && ! find_node; then
+    echo "error: need Node.js >= $MIN_NODE_MAJOR.$MIN_NODE_MINOR to run setup, and could not install it." >&2
     if command -v node >/dev/null 2>&1; then
         echo "  found $(node --version 2>/dev/null) at $(command -v node), which is too old" >&2
     fi
-    case "$(uname -s)" in
-        Darwin) echo "  macOS:         brew install node" >&2 ;;
-        Linux)
-            if command -v apt-get >/dev/null 2>&1; then
-                echo "  Debian/Pi OS:  sudo apt install -y nodejs npm" >&2
-            fi
-            ;;
-    esac
     echo "  nvm:           nvm install --lts" >&2
     echo "  or point at one explicitly: NODE_BIN=/path/to/node ./setup.sh" >&2
     exit 1
@@ -65,8 +105,19 @@ valid_webhook_url() {
 
 echo "==> Using $($NODE --version) ($(command -v "$NODE"))"
 
+# pnpm comes through corepack where Node ships it, otherwise from npm — with
+# sudo when the global prefix belongs to root, as it does for a packaged Node.
 if ! command -v pnpm >/dev/null 2>&1; then
-    echo "error: pnpm is required. Install it with: npm install -g pnpm  (or corepack enable pnpm)" >&2
+    echo "==> Installing pnpm"
+    if command -v corepack >/dev/null 2>&1 && corepack enable pnpm 2>/dev/null; then
+        :
+    elif command -v npm >/dev/null 2>&1; then
+        npm install -g pnpm 2>/dev/null || as_root npm install -g pnpm || true
+    fi
+    hash -r
+fi
+if ! command -v pnpm >/dev/null 2>&1; then
+    echo "error: pnpm is required and could not be installed. Try: npm install -g pnpm  (or corepack enable pnpm)" >&2
     exit 1
 fi
 # The full dependency set, not just production ones: the dashboard is a React
