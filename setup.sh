@@ -21,9 +21,19 @@ done
 
 if [ -z "$NODE" ]; then
     echo "error: need Node.js >= $MIN_NODE_MAJOR for this project." >&2
-    echo "  macOS:         brew install node" >&2
+    if command -v node >/dev/null 2>&1; then
+        echo "  found $(node --version 2>/dev/null) at $(command -v node), which is too old" >&2
+    fi
+    case "$(uname -s)" in
+        Darwin) echo "  macOS:         brew install node" >&2 ;;
+        Linux)
+            if command -v apt-get >/dev/null 2>&1; then
+                echo "  Debian/Pi OS:  sudo apt install -y nodejs npm" >&2
+            fi
+            ;;
+    esac
     echo "  nvm:           nvm install --lts" >&2
-    echo "  or point at one explicitly: NODE_BIN=/opt/homebrew/bin/node ./setup.sh" >&2
+    echo "  or point at one explicitly: NODE_BIN=/path/to/node ./setup.sh" >&2
     exit 1
 fi
 
