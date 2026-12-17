@@ -433,6 +433,14 @@ other than here, and `--force` writes over what is already there. A private
 repository wants a token — configured, in the environment, or a signed-in `gh`.
 See [functions/fetch-repo-files/README.txt](functions/fetch-repo-files/README.txt).
 
+nosleep — `gift nosleep [start [DURATION] | stop | status]`  
+Keeps the computer awake in the background — until stopped, or for a while
+(`90`, `45m`, `2h`, `1h30m`). Without a command it shows the status and a menu.
+The hold is a detached process of the system's own — `caffeinate` on macOS, a
+hidden PowerShell calling `SetThreadExecutionState` on Windows, `systemd-inhibit`
+on Linux — so it outlasts the terminal, and `stop` and `status` work from any
+other. See [functions/nosleep/README.txt](functions/nosleep/README.txt).
+
 pull-repos — `gift pull-repos [--dir=PATH]`  
 Finds every git repository under one directory and runs
 `git pull --recurse-submodules --autostash` in each. The directory is the current one
