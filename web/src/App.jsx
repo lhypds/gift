@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Event from './components/Event/Event.jsx';
 import Notification from './components/Notification/Notification.jsx';
+import NotifyExample from './components/Notification/NotifyExample.jsx';
 import Detail from './components/Event/Detail/Detail.jsx';
 import EmptyState from './components/EmptyState/EmptyState.jsx';
 import RefreshButton from './components/RefreshButton/RefreshButton.jsx';
@@ -80,6 +81,20 @@ export default function App() {
       })
       .catch(() => 'The server could not be reached.')
   ), [load]);
+
+  // The × on a notification. It leaves the list at once; the reload after
+  // shows what the server ended up with, so one that could not be removed
+  // comes back.
+  const dismiss = useCallback((id) => {
+    setData((current) => (current?.notifications
+      ? { ...current, notifications: current.notifications.filter((n) => n.id !== id) }
+      : current));
+    fetch(`/api/notifications/${encodeURIComponent(id)}`, { method: 'DELETE' })
+      .catch(() => {
+        /* the reload below puts it back */
+      })
+      .then(load);
+  }, [load]);
 
   const lock = useCallback(() => {
     if (shut) {
@@ -177,13 +192,14 @@ export default function App() {
           <h2>Notifications</h2>
           {notifications.length === 0 && (
             <EmptyState>
-              <p>No notifications yet.</p>
+              <p>No notifications yet. Send one to try it:</p>
+              <NotifyExample />
             </EmptyState>
           )}
           {notifications.length > 0 && (
             <div className="list">
               {notifications.map((notification) => (
-                <Notification key={notification.id} notification={notification} />
+                <Notification key={notification.id} notification={notification} onDismiss={dismiss} />
               ))}
             </div>
           )}

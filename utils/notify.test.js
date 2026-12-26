@@ -62,6 +62,15 @@ test('the list is newest first and survives a restart', () => {
     assert.ok(again[0].id && again[0].timestamp);
 });
 
+test('one can be taken off the list by its id', () => {
+    const store = notify.createStore();
+    store.add({ title: 'keep' });
+    const gone = store.add({ title: 'gone' });
+    assert.strictEqual(store.remove(gone.id), true);
+    assert.strictEqual(store.remove(gone.id), false);
+    assert.deepStrictEqual(store.list().map((item) => item.title), ['keep']);
+});
+
 test('old notifications drop off, and the list is capped', () => {
     const store = notify.createStore();
     const now = Date.now();

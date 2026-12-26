@@ -121,6 +121,14 @@ function createStore(file, { log = () => {} } = {}) {
             persist();
             return item;
         },
+        /** Take one off the list, by its id. Says whether it was there. */
+        remove(id) {
+            const index = items.findIndex((item) => item.id === id);
+            if (index === -1) return false;
+            items.splice(index, 1);
+            persist();
+            return true;
+        },
         /** The list as the dashboard shows it: newest first, nothing stale. */
         list(now = Date.now()) {
             if (prune(now) > 0) persist();

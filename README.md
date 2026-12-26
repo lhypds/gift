@@ -170,6 +170,10 @@ shown in yellow, like a new event. The last 200 are kept, for 7 days, in
 `notifications.json`, so a restart does not empty the list; `GET /api/status`
 returns them as `notifications`.
 
+Each one has a × at its top right that takes it off the list —
+`DELETE /api/notifications/<id>`. While the list is empty the dashboard shows
+a `curl` command for this server instead, with a button that copies it.
+
 Tracking  
 `POST /track` is where an app reports what happened in it. The body is JSON
 with the app's name, what was done, and whatever detail is worth keeping —

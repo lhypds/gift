@@ -6,7 +6,55 @@
   gap: 4px;
   padding: 10px 14px;
   border: 1px solid var(--line);
+  position: relative;
 }
+
+/* The × at the top right: takes the notification off the list. */
+.dismiss {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid transparent;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 1rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.dismiss:hover { border-color: var(--line); background: var(--fill); color: var(--fill-ink); }
+.dismiss:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+
+/* Shown in place of the list while it is empty: a command to send the first one. */
+.example { display: flex; align-items: flex-start; gap: 6px; margin-top: 6px; }
+.command {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  background: var(--soft);
+  color: var(--ink);
+  font: .76rem/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  white-space: pre;
+  overflow-x: auto;
+}
+.copy {
+  flex: none;
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: .72rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.copy:hover { background: var(--fill); color: var(--fill-ink); }
+.copy:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 .fresh { background: rgba(255, 255, 51, 0.4); }
 .timestamp { font-size: .8rem; color: var(--muted); }
 .relativeTime { opacity: .7; }

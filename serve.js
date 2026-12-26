@@ -445,6 +445,21 @@ function createApp(config, options, runtime) {
         res.json({ ...dashboardData(config, runtime), notifications: notifications.list(), locked });
     });
 
+    // The × on a notification: take it off the list. It changes something, so
+    // like the other requests that do, it asks where it came from.
+    app.delete('/api/notifications/:id', (req, res) => {
+        res.set('cache-control', 'no-store');
+        if (!sameOrigin(req)) {
+            sendText(res, 403, 'cross-origin requests are not accepted');
+            return;
+        }
+        if (!notifications.remove(req.params.id)) {
+            sendText(res, 404, 'no such notification');
+            return;
+        }
+        res.status(204).end();
+    });
+
     // Read fresh so the panel reflects edits made without restarting. Website
     // credentials are deliberately redacted: this endpoint is for inspecting
     // hook structure, not moving cookies and access tokens into a browser.
