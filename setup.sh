@@ -230,11 +230,10 @@ unset WEBHOOK_URL ENTERED_URL CANDIDATE_URL
 # somewhere, and an unlocked dashboard on a public address shows every hook's
 # output to whoever finds it. Typed without echo, and handed to node through the
 # environment so it is never part of a command line.
-PASSWORD_SET="$("$NODE" -e '
-    const config = require(process.argv[1]);
-    const row = config.settings(config.GIFT).find((setting) => setting.key === "password");
-    process.stdout.write(row && row.stored ? "yes" : "");
-' "$ROOT_DIR/utils/config.js")"
+PASSWORD_SET=""
+if "$NODE" "$ROOT_DIR/utils/config.js" has gift password; then
+    PASSWORD_SET="yes"
+fi
 if [ -t 0 ]; then
     if [ -n "$PASSWORD_SET" ]; then
         read -r -s -p "Dashboard password [keep the current one]: " ENTERED_PASSWORD
@@ -243,14 +242,7 @@ if [ -t 0 ]; then
     fi
     echo ""
     if [ -n "$ENTERED_PASSWORD" ]; then
-        GIFT_SETUP_PASSWORD="$ENTERED_PASSWORD" "$NODE" -e '
-            const config = require(process.argv[1]);
-            const result = config.set(config.GIFT, "password", process.env.GIFT_SETUP_PASSWORD);
-            if (!result.ok) {
-                console.error(`gift config: ${result.error}`);
-                process.exit(2);
-            }
-        ' "$ROOT_DIR/utils/config.js"
+        GIFT_SETUP_PASSWORD="$ENTERED_PASSWORD" "$NODE" "$ROOT_DIR/utils/config.js" set-env gift password GIFT_SETUP_PASSWORD
         echo "==> Saved password in config.json — the dashboard asks for it (restart the server if it is running)"
     elif [ -n "$PASSWORD_SET" ]; then
         echo "==> Keeping the existing dashboard password (\`gift config\` removes it)"

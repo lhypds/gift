@@ -466,12 +466,28 @@ if (require.main === module) {
             process.stderr.write(`gift config: ${result.error}\n`);
             process.exitCode = 2;
         }
+    } else if (command === 'set-env' && rest.length === 3) {
+        // The value out of an environment variable, for one that must not be
+        // seen on a command line: the dashboard's password.
+        const value = process.env[rest[2]];
+        const result = value === undefined
+            ? { ok: false, error: `${rest[2]} is not set` }
+            : set(rest[0], rest[1], value);
+        if (!result.ok) {
+            process.stderr.write(`gift config: ${result.error}\n`);
+            process.exitCode = 2;
+        }
+    } else if (command === 'has' && rest.length === 2) {
+        // Whether config.json itself holds a value, said by the exit status so
+        // that the value never has to be printed.
+        const row = settings(rest[0]).find((setting) => setting.key === rest[1]);
+        process.exitCode = row && isSet(row.stored) ? 0 : 1;
     } else if (command === 'ensure') {
         process.stdout.write(`${ensure().file}\n`);
     } else if (command === 'path') {
         process.stdout.write(`${file()}\n`);
     } else {
-        process.stderr.write('usage: config.js get NAME [DEFAULT] | set TARGET KEY VALUE | ensure | path\n');
+        process.stderr.write('usage: config.js get NAME [DEFAULT] | set TARGET KEY VALUE | set-env TARGET KEY VARIABLE | has TARGET KEY | ensure | path\n');
         process.exitCode = 2;
     }
 }

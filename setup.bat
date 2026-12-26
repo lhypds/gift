@@ -113,10 +113,41 @@ if errorlevel 1 (
 )
 call "%NODE%" "%ROOT_DIR%\utils\config.js" set github webhook_url "%CANDIDATE_URL%"
 echo ==^> Saved webhook_url in config.json (under triggers.github)
-goto hooks_file
+goto ask_password
 
 :url_empty
 echo ==^> webhook_url left empty
+
+:ask_password
+rem The dashboard's lock. PowerShell reads it, so that it is typed without echo,
+rem and hands it to node through the environment: the password is never a batch
+rem variable or part of a command line, where %% ^^ and ! would be mangled.
+rem It leaves 3 when nothing was typed.
+set "PASSWORD_SET="
+call "%NODE%" "%ROOT_DIR%\utils\config.js" has gift password
+if not errorlevel 1 set "PASSWORD_SET=yes"
+if defined PASSWORD_SET (
+    set "PASSWORD_PROMPT=Dashboard password [keep the current one]"
+) else (
+    set "PASSWORD_PROMPT=Dashboard password (leave blank for no lock)"
+)
+powershell -NoProfile -Command "$s = Read-Host -AsSecureString $env:PASSWORD_PROMPT; $p = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($s)); if (-not $p) { exit 3 }; $env:GIFT_SETUP_PASSWORD = $p; & $env:NODE ($env:ROOT_DIR + '\utils\config.js') set-env gift password GIFT_SETUP_PASSWORD; exit $LASTEXITCODE"
+if errorlevel 4 goto password_failed
+if errorlevel 3 goto password_blank
+if errorlevel 1 goto password_failed
+echo ==^> Saved password in config.json - the dashboard asks for it (restart the server if it is running)
+goto hooks_file
+
+:password_failed
+echo     warning  the dashboard password was not saved - set "password" with `gift config`
+goto hooks_file
+
+:password_blank
+if defined PASSWORD_SET (
+    echo ==^> Keeping the existing dashboard password (`gift config` removes it^)
+) else (
+    echo ==^> No dashboard password - the dashboard is open to anyone who can reach it
+)
 
 :hooks_file
 if exist "hooks.json" (
