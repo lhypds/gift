@@ -174,6 +174,21 @@ Each one has a × at its top right that takes it off the list —
 `DELETE /api/notifications/<id>`. While the list is empty the dashboard shows
 a `curl` command for this server instead, with a button that copies it.
 
+iPhone app  
+`ios/` is the dashboard as an iPhone app: the same two lists, the monitor and
+hooks.json, the lock — and each notification on the phone's lock screen as it
+is sent. That last part goes through Apple's push service, which wants a key
+made once at developer.apple.com and named in `config.json`:
+
+    "apns_key_file": "~/.gift/AuthKey_ABC123DEFG.p8",
+    "apns_key_id":   "ABC123DEFG",
+    "apns_team_id":  "1A2B3C4D5E"
+
+The app registers its device token with `POST /api/devices`; the tokens are
+kept in `devices.json`, and `GET /api/status` says whether the server pushes
+at all as `push`. Without the key nothing is sent and nothing else changes.
+`ios/README.md` has the steps, and how to build the app.
+
 Tracking  
 `POST /track` is where an app reports what happened in it. The body is JSON
 with the app's name, what was done, and whatever detail is worth keeping —

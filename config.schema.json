@@ -36,6 +36,27 @@
             "description": "Set, the dashboard is locked and asks for this password before it shows anything. Empty leaves it open. Read when the server starts."
         },
         {
+            "key": "apns_key_file",
+            "type": "string",
+            "description": "Path to the .p8 key for Apple's push service, made at developer.apple.com (Keys › Apple Push Notifications service). With apns_key_id and apns_team_id set too, what POST /notify is sent is also pushed to the iPhone app. See ios/README.md."
+        },
+        {
+            "key": "apns_key_id",
+            "type": "string",
+            "description": "The key's ID: the ten characters in its file name, AuthKey_<id>.p8."
+        },
+        {
+            "key": "apns_team_id",
+            "type": "string",
+            "description": "The Apple Developer team the key and the app belong to (ten characters, shown under Membership)."
+        },
+        {
+            "key": "apns_topic",
+            "type": "string",
+            "default": "com.gcc3.gift",
+            "description": "The iPhone app's bundle identifier. Only different if the app was built under another one."
+        },
+        {
             "key": "track_ignore",
             "env": "GIFT_TRACK_IGNORE",
             "type": "string",

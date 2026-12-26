@@ -20,6 +20,7 @@
 // Request log:   server.log (one line for every HTTP request).
 // Tracking:      logs/track/<date>.jsonl (what apps report to POST /track).
 // Notifications: notifications.json (what is sent to POST /notify).
+// Devices:       devices.json (the phones a notification is pushed on to).
 'use strict';
 
 const crypto = require('node:crypto');
@@ -36,6 +37,7 @@ const hookRecord = require('./utils/hook.js');
 const command = require('./utils/command.js');
 const track = require('./utils/track.js');
 const notify = require('./utils/notify.js');
+const push = require('./utils/push.js');
 const triggers = require('./triggers/index.js');
 const { createRuntime } = require('./triggers/runtime.js');
 const github = require('./triggers/github/index.js');
@@ -54,6 +56,7 @@ const DEFAULT_HOOK_LOG_DIR = path.join(HERE, 'logs', 'hooks');
 const DEFAULT_ERROR_LOG = path.join(DEFAULT_HOOK_LOG_DIR, 'error.log');
 const DEFAULT_EVENTS_FILE = path.join(HERE, 'events.json');
 const DEFAULT_NOTIFICATIONS_FILE = path.join(HERE, 'notifications.json');
+const DEFAULT_DEVICES_FILE = path.join(HERE, 'devices.json');
 
 const DEFAULTS = {
     host: '127.0.0.1',
@@ -257,6 +260,30 @@ function dashboardPassword() {
 }
 
 /**
+ * Where the key for Apple's push service is, read each time a notification is
+ * sent, so it can be put in place without a restart. config.json only, like
+ * the password: a hook's command has no business with the key.
+ */
+function pushSettings() {
+    try {
+        const settingsFile = require('./utils/config.js');
+        const rows = settingsFile.settings(settingsFile.GIFT);
+        const valueOf = (key) => {
+            const row = rows.find((setting) => setting.key === key);
+            return row && row.value !== undefined && row.value !== null ? String(row.value).trim() : '';
+        };
+        return {
+            keyFile: valueOf('apns_key_file'),
+            keyId: valueOf('apns_key_id'),
+            teamId: valueOf('apns_team_id'),
+            topic: valueOf('apns_topic'),
+        };
+    } catch {
+        return {};
+    }
+}
+
+/**
  * Whether a request was made by this server's own page. A browser says so
  * itself in Sec-Fetch-Site, which a page cannot set and a proxy in front — a
  * reverse proxy, or Vite's in development, where Origin and Host name
@@ -438,11 +465,55 @@ function createApp(config, options, runtime) {
     // What POST /notify has been sent, newest first. Handed in by main so it
     // is mirrored to disk; a caller that passes none gets one kept in memory.
     const notifications = options.notifications || notify.createStore();
+    // The phones a notification is pushed on to, and what sends it. Handed in
+    // by main; without them the tokens are kept in memory and nothing is sent.
+    const devices = options.devices || push.createDevices();
+    const pusher = options.pusher || push.createPusher({ devices, settings: () => ({}), log });
 
     app.get('/api/status', (req, res) => {
         res.set('cache-control', 'no-store');
         runtime.prune();
-        res.json({ ...dashboardData(config, runtime), notifications: notifications.list(), locked });
+        res.json({
+            ...dashboardData(config, runtime),
+            notifications: notifications.list(),
+            locked,
+            // Whether a notification is also sent to the phones: the app says
+            // so when it is not, since nothing would arrive.
+            push: pusher.configured(),
+        });
+    });
+
+    // The iPhone app, asking to be told: its device token, kept so that what
+    // POST /notify is sent reaches the phone too. Under /api, so on a locked
+    // server only an app that has given the password can ask.
+    app.post('/api/devices', body, (req, res) => {
+        let device;
+        try {
+            device = devices.add({
+                token: req.body.token,
+                environment: req.body.environment,
+                name: req.body.name,
+            });
+        } catch (err) {
+            res.status(400).json({ error: err.message });
+            return;
+        }
+        log('info', 'push: a device is registered', {
+            device: device.name || `${device.token.slice(0, 8)}…`,
+            from: track.clientAddress(req),
+        });
+        res.json({ push: pusher.configured() });
+    });
+
+    // The app locking itself or leaving this server: no more pushes to it.
+    app.delete('/api/devices/:token', (req, res) => {
+        res.set('cache-control', 'no-store');
+        if (!sameOrigin(req)) {
+            sendText(res, 403, 'cross-origin requests are not accepted');
+            return;
+        }
+        devices.remove(req.params.token);
+        res.status(204).end();
     });
 
     // The × on a notification: take it off the list. It changes something, so
@@ -496,7 +567,17 @@ function createApp(config, options, runtime) {
     // Something that wants to be seen on the dashboard. Open for the same
     // reason /track is — a script has no password to give — and the list it
     // adds to is read back only through /api/status, behind the lock.
-    app.use('/notify', notify.mount({ express, store: notifications, log, sendText }));
+    app.use('/notify', notify.mount({
+        express,
+        store: notifications,
+        log,
+        sendText,
+        // Kept, it is also sent on to the phones. Not waited for: the caller
+        // has its answer, and send() says what went wrong in the log itself.
+        onAdd: (notification) => {
+            pusher.send(notification);
+        },
+    }));
 
     // The counting of those files, for the dashboard's monitor. It sits under
     // /api and not /track on purpose: /track answers any origin, and this is
@@ -720,6 +801,7 @@ function main(argv) {
         configFile,
         eventsFile: DEFAULT_EVENTS_FILE,
         notificationsFile: DEFAULT_NOTIFICATIONS_FILE,
+        devicesFile: DEFAULT_DEVICES_FILE,
         responseLogDir: DEFAULT_HOOK_LOG_DIR,
         trackLogDir: track.TRACK_LOG_DIR,
         trackIgnore: trackIgnoreSetting(),
@@ -758,6 +840,8 @@ function main(argv) {
 
     const runtime = createRuntime(settings);
     settings.notifications = notify.createStore(settings.notificationsFile, { log });
+    settings.devices = push.createDevices(settings.devicesFile, { log });
+    settings.pusher = push.createPusher({ devices: settings.devices, settings: pushSettings, log });
     const { app, mounted } = createApp(config, settings, runtime);
     let started = [];
 
@@ -772,6 +856,9 @@ function main(argv) {
         }
         log('info', `events ${settings.eventsFile}`);
         log('info', `notifications POST /notify → ${settings.notificationsFile}`);
+        log('info', settings.pusher.configured()
+            ? `push to ${settings.devices.list().length} device(s) in ${settings.devicesFile}`
+            : 'push is off — apns_key_file, apns_key_id and apns_team_id are not all set (see ios/README.md)');
         log('info', `tracking POST /track → ${path.join(settings.trackLogDir, '<date>.jsonl')}`);
         if (settings.password) log('info', 'the dashboard is locked: it asks for the password');
         if (settings.dryRun) log('warn', 'dry run — hook commands will not be executed');

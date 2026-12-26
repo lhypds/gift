@@ -139,8 +139,12 @@ function createStore(file, { log = () => {} } = {}) {
     };
 }
 
-/** The router for POST /notify: any origin, a JSON body, 204 when it is kept. */
-function mount({ express, store, log, sendText }) {
+/**
+ * The router for POST /notify: any origin, a JSON body, 204 when it is kept.
+ * `onAdd`, where given, is handed each notification as it was kept — which is
+ * how one is also pushed to the phones (utils/push.js).
+ */
+function mount({ express, store, log, sendText, onAdd }) {
     const router = express.Router();
 
     router.use((req, res, next) => {
@@ -168,9 +172,16 @@ function mount({ express, store, log, sendText }) {
                 return;
             }
             const from = clientAddress(req);
-            store.add(notification, { from });
+            const kept = store.add(notification, { from });
             log('info', `notification: ${notification.title}`, { app: notification.app || undefined, from });
             res.status(204).end();
+            if (onAdd) {
+                try {
+                    onAdd(kept);
+                } catch (err) {
+                    log('warn', `notification kept, but not passed on: ${err.message}`);
+                }
+            }
         },
     );
 

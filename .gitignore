@@ -33,3 +33,12 @@ notifications.json
 notifications.json.tmp
 
 *.swp
+
+# The phones a notification is pushed to (device tokens), mirrored the same way.
+devices.json
+devices.json.tmp
+
+# The iPhone app's build output and Xcode's per-user state.
+ios/build/
+xcuserdata/
+*.xcuserstate

@@ -120,7 +120,7 @@ unzip -qo "$TMP_DIR/gift.zip" -d "$NEW_DIR"
 # too, to save a reinstall.
 if [ "$UPGRADE" = true ]; then
     echo "==> Carrying settings, hooks and logs over from the current install"
-    for file in config.json hooks.json; do
+    for file in config.json hooks.json devices.json; do
         [ -f "$INSTALL_DIR/$file" ] && cp -p "$INSTALL_DIR/$file" "$NEW_DIR/$file" || true
     done
     # An unmatched glob arrives as the pattern itself, which -f then rejects.
