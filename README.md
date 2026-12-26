@@ -143,6 +143,17 @@ Dashboard
 `http://127.0.0.1:3999` lists what has happened in the last 24 hours, whichever
 trigger noticed it, and what each hook printed.
 
+To keep it to yourself, set `password` in `config.json` (`gift config`) and restart
+the server:
+
+    "password": "something only you know"
+
+The dashboard then asks for the password before it shows anything, and a lock
+button appears at its top right; pressing it once you are in locks this browser
+again. Leave `password` empty and the dashboard is open to everyone who can
+reach it. The lock covers the dashboard and everything under `/api`; `/health`,
+`POST /track` and the GitHub webhook endpoint stay open to their callers.
+
 Tracking  
 `POST /track` is where an app reports what happened in it. The body is JSON
 with the app's name, what was done, and whatever detail is worth keeping —

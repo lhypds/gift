@@ -21,6 +21,7 @@
 // Tracking:      logs/track/<date>.jsonl (what apps report to POST /track).
 'use strict';
 
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const express = require('express');
@@ -57,6 +58,14 @@ const DEFAULTS = {
     path: github.DEFAULT_PATH,
 };
 
+// The dashboard's cookie, for a browser that gave the password while it is
+// locked. Its path is the API's: nothing else is behind the lock.
+const SESSION_COOKIE = 'gift_auth';
+const SESSION_PATH = '/api/';
+const SESSION_DAYS = 30;
+// Wrong passwords allowed per minute, from everyone together.
+const MAX_FAILURES = 10;
+
 // ------------------------------------------------------------------- args ---
 
 function usage() {
@@ -76,6 +85,8 @@ options:
   -h, --help       Show this help
 
 trigger types: ${triggers.names().join(', ')}
+
+The dashboard is locked when config.json has a "password": it asks for it.
 
 environment (from config.json, or the real environment, which wins):
   GITHUB_WEBHOOK_SECRET   Secret configured on the GitHub webhook
@@ -227,6 +238,21 @@ function trackIgnoreSetting() {
 }
 
 /**
+ * The dashboard's password: config.json's `password`, and only that. It has no
+ * environment variable on purpose — the environment is what every hook command
+ * inherits, and this is not theirs to know.
+ */
+function dashboardPassword() {
+    try {
+        const settingsFile = require('./utils/config.js');
+        const row = settingsFile.settings(settingsFile.GIFT).find((setting) => setting.key === 'password');
+        return row && typeof row.stored === 'string' ? row.stored : '';
+    } catch {
+        return '';
+    }
+}
+
+/**
  * Whether a request was made by this server's own page. A browser says so
  * itself in Sec-Fetch-Site, which a page cannot set and a proxy in front — a
  * reverse proxy, or Vite's in development, where Origin and Host name
@@ -243,6 +269,16 @@ function sameOrigin(req) {
     } catch {
         return false;
     }
+}
+
+function digest(value) {
+    return crypto.createHash('sha256').update(String(value)).digest();
+}
+
+/** http or https, as the visitor's browser saw it: a proxy in front says which. */
+function protoOf(req) {
+    const forwarded = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim();
+    return forwarded || (req.socket.encrypted ? 'https' : 'http');
 }
 
 function sendText(res, status, body) {
@@ -333,10 +369,72 @@ function createApp(config, options, runtime) {
         sendText(res, 200, 'ok');
     });
 
+    // The dashboard's lock: on whenever a password is set. Locked, everything
+    // under /api is only given to a browser that has entered it. What is not
+    // the dashboard's stays open — /health, POST /track and the triggers' own
+    // endpoints are for callers that have no password to give, and GitHub's
+    // deliveries are checked by their signature.
+    const password = String(options.password || '');
+    const locked = Boolean(password);
+    // What the session cookie holds: derived from the password, so it survives
+    // a restart and stops working when the password changes.
+    const sessionValue = crypto.createHmac('sha256', digest(password)).update('gift dashboard session').digest('hex');
+    const sessionDigest = digest(sessionValue);
+    let failures = [];
+
+    function hasSession(req) {
+        const match = /(?:^|;\s*)gift_auth=([a-f0-9]+)/.exec(String(req.headers.cookie || ''));
+        return locked && Boolean(match) && crypto.timingSafeEqual(digest(match[1]), sessionDigest);
+    }
+
+    // JSON bodies from this server's own page only: a form on another site
+    // cannot send one without asking first.
+    const body = [express.json({ limit: '1kb' }), (req, res, next) => {
+        res.set('cache-control', 'no-store');
+        if (!sameOrigin(req)) res.status(403).json({ error: 'cross-origin requests are not accepted' });
+        else if (req.is('application/json') && req.body && typeof req.body === 'object') next();
+        else res.status(400).json({ error: 'expected a JSON body' });
+    }];
+
+    // The password, for a session: the cookie that opens a locked dashboard.
+    app.post('/api/login', body, (req, res) => {
+        const now = Date.now();
+        failures = failures.filter((at) => now - at < 60000);
+        if (failures.length >= MAX_FAILURES) {
+            res.status(429).json({ error: 'too many attempts — try again in a minute' });
+            return;
+        }
+        if (!locked || !crypto.timingSafeEqual(digest(String(req.body.password || '')), digest(password))) {
+            failures.push(now);
+            log('warn', 'dashboard: wrong password', { from: track.clientAddress(req) });
+            res.status(401).json({ error: 'wrong password' });
+            return;
+        }
+        const secure = protoOf(req) === 'https' ? '; Secure' : '';
+        res.setHeader('set-cookie', `${SESSION_COOKIE}=${sessionValue}; Path=${SESSION_PATH}; Max-Age=${SESSION_DAYS * 86400}; HttpOnly; SameSite=Strict${secure}`);
+        res.json({ locked });
+    });
+
+    // The lock button: forget this browser's session, so the password is asked for again.
+    app.post('/api/logout', body, (req, res) => {
+        res.setHeader('set-cookie', `${SESSION_COOKIE}=; Path=${SESSION_PATH}; Max-Age=0; HttpOnly; SameSite=Strict`);
+        res.json({ locked });
+    });
+
+    // Everything else under /api, mounted below this, is behind the lock.
+    app.use('/api', (req, res, next) => {
+        if (!locked || hasSession(req)) {
+            next();
+            return;
+        }
+        res.set('cache-control', 'no-store');
+        res.status(401).json({ locked: true });
+    });
+
     app.get('/api/status', (req, res) => {
         res.set('cache-control', 'no-store');
         runtime.prune();
-        res.json(dashboardData(config, runtime));
+        res.json({ ...dashboardData(config, runtime), locked });
     });
 
     // Read fresh so the panel reflects edits made without restarting. Website
@@ -596,6 +694,7 @@ function main(argv) {
         responseLogDir: DEFAULT_HOOK_LOG_DIR,
         trackLogDir: track.TRACK_LOG_DIR,
         trackIgnore: trackIgnoreSetting(),
+        password: dashboardPassword(),
     };
     if (!settings.path.startsWith('/')) settings.path = `/${settings.path}`;
 
@@ -643,6 +742,7 @@ function main(argv) {
         }
         log('info', `events ${settings.eventsFile}`);
         log('info', `tracking POST /track → ${path.join(settings.trackLogDir, '<date>.jsonl')}`);
+        if (settings.password) log('info', 'the dashboard is locked: it asks for the password');
         if (settings.dryRun) log('warn', 'dry run — hook commands will not be executed');
         if (settings.only.length) log('warn', `only the ${settings.only.join(', ')} trigger(s) will start`);
 

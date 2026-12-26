@@ -4,6 +4,8 @@ import Detail from './components/Event/Detail/Detail.jsx';
 import EmptyState from './components/EmptyState/EmptyState.jsx';
 import RefreshButton from './components/RefreshButton/RefreshButton.jsx';
 import InfoButton from './components/InfoButton/InfoButton.jsx';
+import LockButton from './components/LockButton/LockButton.jsx';
+import PasswordForm from './components/PasswordForm/PasswordForm.jsx';
 import MonitorButton from './components/MonitorButton/MonitorButton.jsx';
 import { ScrollArea } from '@ui/index.js';
 import { POLL_MS } from './pollInterval.js';
@@ -11,9 +13,24 @@ import { POLL_MS } from './pollInterval.js';
 // One list for all four triggers, newest first: a webhook delivery, a clipboard
 // change, a page that came back different and a file that was written are the
 // same kind of thing here — something happened, and these hooks ran.
+//
+// When the server is locked (`password` set in config.json) the list is only
+// given to a browser that has entered the password, and a lock button sits at
+// the top right: it locks this browser again.
+
+function post(path, body) {
+  return fetch(path, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+}
 
 export default function App() {
   const [data, setData] = useState(null);
+  // Locked, and this browser has not given the password.
+  const [shut, setShut] = useState(false);
+  const passwordRef = useRef(null);
   const [refreshing, setRefreshing] = useState(false);
   const [selected, setSelected] = useState(null);
   const [cursor, setCursor] = useState(null);
@@ -22,9 +39,16 @@ export default function App() {
   const load = useCallback(() => {
     setRefreshing(true);
     return fetch('/api/status')
-      .then((res) => res.json())
+      .then((res) => {
+        if (res.status === 401) return { shut: true };
+        if (!res.ok) throw new Error(`status ${res.status}`);
+        return res.json();
+      })
       .then((json) => {
-        if (!cancelledRef.current) setData(json);
+        if (cancelledRef.current) return;
+        setShut(Boolean(json.shut));
+        setData(json.shut ? null : json);
+        if (json.shut) setSelected(null);
       })
       .catch(() => {
         /* transient network error — the next poll tries again */
@@ -44,6 +68,30 @@ export default function App() {
     };
   }, [load]);
 
+  /** Resolves to what went wrong, or to nothing when the password was right. */
+  const enter = useCallback((password) => (
+    post('/api/login', { password })
+      .then((res) => {
+        if (res.ok) return load().then(() => '');
+        if (res.status === 401) return 'Wrong password.';
+        if (res.status === 429) return 'Too many attempts. Try again in a minute.';
+        return 'That did not work. Try again.';
+      })
+      .catch(() => 'The server could not be reached.')
+  ), [load]);
+
+  const lock = useCallback(() => {
+    if (shut) {
+      passwordRef.current?.focus();
+      return;
+    }
+    post('/api/logout', {})
+      .catch(() => {
+        /* the reload below shows what the server ended up with */
+      })
+      .then(load);
+  }, [shut, load]);
+
   // The page scrolls inside its own area, not the window, so the keys that
   // scroll — arrows, Page Up and Down — need it to have the keyboard from the
   // start. A click anywhere inside gives it back.
@@ -53,6 +101,7 @@ export default function App() {
   }, []);
 
   const events = data?.events;
+  const locked = shut || Boolean(data?.locked);
   // Re-read the selected event from the latest poll, so output that's still
   // streaming in appears in an already-open modal. An event with no id (the
   // "No id" placeholder) can't be matched back up reliably, so it just keeps
@@ -102,13 +151,21 @@ export default function App() {
       <div className="page-header">
         <h1>gift</h1>
         <div className="header-actions">
-          <MonitorButton />
-          <InfoButton />
+          {!shut && <MonitorButton />}
+          {!shut && <InfoButton />}
           <RefreshButton onRefresh={load} loading={refreshing} />
+          {locked && <LockButton open={!shut} onClick={lock} />}
         </div>
       </div>
 
+      {shut && <PasswordForm inputRef={passwordRef} onSubmit={enter} />}
+
       <section aria-label="Events">
+        {shut && (
+          <EmptyState>
+            <p>This page is locked.</p>
+          </EmptyState>
+        )}
         {events && events.length === 0 && (
           <EmptyState>
             <p>Nothing has happened yet.</p>
