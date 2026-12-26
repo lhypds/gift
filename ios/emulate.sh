@@ -47,10 +47,12 @@ fi
 
 echo "Starting the simulator..."
 xcrun simctl bootstatus "$SIMULATOR" -b >/dev/null
-# The window to see it in. A Mac whose Xcode has no Simulator app still has
-# the simulator itself: the app is installed and started in it all the same.
+# The window to see it in: the Simulator app, or — from Xcode 27, which has
+# none — Device Hub, which shows the simulators that are running. With
+# neither the app is installed and started all the same, unseen.
 open -a Simulator --args -CurrentDeviceUDID "$SIMULATOR" 2>/dev/null \
-  || echo "No Simulator app to show it in — carrying on without the window."
+  || open -b com.apple.dt.Devices 2>/dev/null \
+  || echo "No Simulator or Device Hub app to show it in — carrying on without the window."
 
 echo "Installing..."
 xcrun simctl install "$SIMULATOR" "$APP"
