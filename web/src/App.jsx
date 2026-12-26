@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Event from './components/Event/Event.jsx';
+import Notification from './components/Notification/Notification.jsx';
 import Detail from './components/Event/Detail/Detail.jsx';
 import EmptyState from './components/EmptyState/EmptyState.jsx';
 import RefreshButton from './components/RefreshButton/RefreshButton.jsx';
@@ -101,6 +102,7 @@ export default function App() {
   }, []);
 
   const events = data?.events;
+  const notifications = data?.notifications;
   const locked = shut || Boolean(data?.locked);
   // Re-read the selected event from the latest poll, so output that's still
   // streaming in appears in an already-open modal. An event with no id (the
@@ -160,12 +162,37 @@ export default function App() {
 
       {shut && <PasswordForm inputRef={passwordRef} onSubmit={enter} />}
 
-      <section aria-label="Events">
-        {shut && (
+      {shut && (
+        <section>
           <EmptyState>
             <p>This page is locked.</p>
           </EmptyState>
-        )}
+        </section>
+      )}
+
+      {/* What POST /notify was sent, newest first. Above the events: a
+          notification is something somebody meant to be seen. */}
+      {notifications && (
+        <section aria-label="Notifications">
+          <h2>Notifications</h2>
+          {notifications.length === 0 && (
+            <EmptyState>
+              <p>No notifications yet.</p>
+            </EmptyState>
+          )}
+          {notifications.length > 0 && (
+            <div className="list">
+              {notifications.map((notification) => (
+                <Notification key={notification.id} notification={notification} />
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
+      {events && (
+      <section aria-label="Events">
+        <h2>Events</h2>
         {events && events.length === 0 && (
           <EmptyState>
             <p>Nothing has happened yet.</p>
@@ -179,6 +206,7 @@ export default function App() {
           </div>
         )}
       </section>
+      )}
 
       <Detail event={selectedEvent} onClose={() => setSelected(null)} />
     </main>

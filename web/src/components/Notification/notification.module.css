@@ -1,0 +1,19 @@
+/* Matches an event's row (Event/event.module.css) so the two lists read as one
+   page; a notification is not clickable, so it has no hover or cursor. */
+.item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+}
+.fresh { background: rgba(255, 255, 51, 0.4); }
+.timestamp { font-size: .8rem; color: var(--muted); }
+.relativeTime { opacity: .7; }
+.title { font-size: .8rem; font-weight: 400; color: var(--ink); overflow-wrap: anywhere; }
+
+/* Who sent it. Quiet, like an event's trigger. */
+.app { color: var(--muted); }
+
+/* A message keeps the line breaks it was sent with. */
+.message { font-size: .76rem; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }

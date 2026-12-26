@@ -152,7 +152,23 @@ The dashboard then asks for the password before it shows anything, and a lock
 button appears at its top right; pressing it once you are in locks this browser
 again. Leave `password` empty and the dashboard is open to everyone who can
 reach it. The lock covers the dashboard and everything under `/api`; `/health`,
-`POST /track` and the GitHub webhook endpoint stay open to their callers.
+`POST /track`, `POST /notify` and the GitHub webhook endpoint stay open to
+their callers.
+
+Notifications  
+`POST /notify` puts a notification at the top of the dashboard's Notifications
+list. The body is JSON with a `title`, and optionally a longer `message` and
+the `app` that is sending it:
+
+    curl -X POST http://127.0.0.1:3999/notify \
+         -H 'content-type: application/json' \
+         -d '{"title": "Backup finished", "message": "42 files", "app": "backup"}'
+
+The answer is `204` with nothing in it, `400` saying what is wrong with the
+body, or `413` for one over 16 KB. A notification that has just arrived is
+shown in yellow, like a new event. The last 200 are kept, for 7 days, in
+`notifications.json`, so a restart does not empty the list; `GET /api/status`
+returns them as `notifications`.
 
 Tracking  
 `POST /track` is where an app reports what happened in it. The body is JSON

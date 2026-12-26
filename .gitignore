@@ -28,4 +28,8 @@ events.json.tmp
 deliveries.json
 deliveries.json.tmp
 
+# What POST /notify was sent, mirrored the same way.
+notifications.json
+notifications.json.tmp
+
 *.swp

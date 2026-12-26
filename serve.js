@@ -19,6 +19,7 @@
 // Activity log:  hooks.log (--log=FILE, or --no-log for console only).
 // Request log:   server.log (one line for every HTTP request).
 // Tracking:      logs/track/<date>.jsonl (what apps report to POST /track).
+// Notifications: notifications.json (what is sent to POST /notify).
 'use strict';
 
 const crypto = require('node:crypto');
@@ -34,6 +35,7 @@ const {
 const hookRecord = require('./utils/hook.js');
 const command = require('./utils/command.js');
 const track = require('./utils/track.js');
+const notify = require('./utils/notify.js');
 const triggers = require('./triggers/index.js');
 const { createRuntime } = require('./triggers/runtime.js');
 const github = require('./triggers/github/index.js');
@@ -51,6 +53,7 @@ const DEFAULT_HOOK_LOG_DIR = path.join(HERE, 'logs', 'hooks');
 // the config is the thing that is broken.
 const DEFAULT_ERROR_LOG = path.join(DEFAULT_HOOK_LOG_DIR, 'error.log');
 const DEFAULT_EVENTS_FILE = path.join(HERE, 'events.json');
+const DEFAULT_NOTIFICATIONS_FILE = path.join(HERE, 'notifications.json');
 
 const DEFAULTS = {
     host: '127.0.0.1',
@@ -97,6 +100,7 @@ environment (from config.json, or the real environment, which wins):
 
 Dashboard:    GET http://HOST:PORT/
 Health check: GET http://HOST:PORT/health
+Notify:       POST http://HOST:PORT/notify  {"title": …, "message": …, "app": …}
 Tracking:     POST http://HOST:PORT/track  {"app": …, "action": …, "info": …}
               GET  http://HOST:PORT/api/track  (counts by app, last 30 days)
               GET  http://HOST:PORT/api/track/events?app=…&action=…  (what one count is made of)
@@ -371,7 +375,7 @@ function createApp(config, options, runtime) {
 
     // The dashboard's lock: on whenever a password is set. Locked, everything
     // under /api is only given to a browser that has entered it. What is not
-    // the dashboard's stays open — /health, POST /track and the triggers' own
+    // the dashboard's stays open — /health, POST /track, POST /notify and the triggers' own
     // endpoints are for callers that have no password to give, and GitHub's
     // deliveries are checked by their signature.
     const password = String(options.password || '');
@@ -431,10 +435,14 @@ function createApp(config, options, runtime) {
         res.status(401).json({ locked: true });
     });
 
+    // What POST /notify has been sent, newest first. Handed in by main so it
+    // is mirrored to disk; a caller that passes none gets one kept in memory.
+    const notifications = options.notifications || notify.createStore();
+
     app.get('/api/status', (req, res) => {
         res.set('cache-control', 'no-store');
         runtime.prune();
-        res.json({ ...dashboardData(config, runtime), locked });
+        res.json({ ...dashboardData(config, runtime), notifications: notifications.list(), locked });
     });
 
     // Read fresh so the panel reflects edits made without restarting. Website
@@ -469,6 +477,11 @@ function createApp(config, options, runtime) {
         log,
         sendText,
     }));
+
+    // Something that wants to be seen on the dashboard. Open for the same
+    // reason /track is — a script has no password to give — and the list it
+    // adds to is read back only through /api/status, behind the lock.
+    app.use('/notify', notify.mount({ express, store: notifications, log, sendText }));
 
     // The counting of those files, for the dashboard's monitor. It sits under
     // /api and not /track on purpose: /track answers any origin, and this is
@@ -691,6 +704,7 @@ function main(argv) {
         only: options.only,
         configFile,
         eventsFile: DEFAULT_EVENTS_FILE,
+        notificationsFile: DEFAULT_NOTIFICATIONS_FILE,
         responseLogDir: DEFAULT_HOOK_LOG_DIR,
         trackLogDir: track.TRACK_LOG_DIR,
         trackIgnore: trackIgnoreSetting(),
@@ -728,6 +742,7 @@ function main(argv) {
     }
 
     const runtime = createRuntime(settings);
+    settings.notifications = notify.createStore(settings.notificationsFile, { log });
     const { app, mounted } = createApp(config, settings, runtime);
     let started = [];
 
@@ -741,6 +756,7 @@ function main(argv) {
             log('info', `error log ${errorLogFile.path}, and ${path.join(DEFAULT_HOOK_LOG_DIR, '<hook>', 'error.log')}`);
         }
         log('info', `events ${settings.eventsFile}`);
+        log('info', `notifications POST /notify → ${settings.notificationsFile}`);
         log('info', `tracking POST /track → ${path.join(settings.trackLogDir, '<date>.jsonl')}`);
         if (settings.password) log('info', 'the dashboard is locked: it asks for the password');
         if (settings.dryRun) log('warn', 'dry run — hook commands will not be executed');
