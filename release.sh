@@ -196,6 +196,7 @@ echo "==> Staging release files in $STAGING_DIR"
 # nothing to watch with and every `gift` command that reads hooks.json fails.
 cp -R "$ROOT_DIR/bin"       "$STAGING_DIR/bin"
 cp -R "$ROOT_DIR/commands"  "$STAGING_DIR/commands"
+cp -R "$ROOT_DIR/docs"      "$STAGING_DIR/docs"
 cp -R "$ROOT_DIR/functions" "$STAGING_DIR/functions"
 cp -R "$ROOT_DIR/triggers"  "$STAGING_DIR/triggers"
 cp -R "$ROOT_DIR/utils"     "$STAGING_DIR/utils"
