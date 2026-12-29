@@ -25,8 +25,10 @@ setup.bat
 install.bat
 ```
 That installs `%USERPROFILE%\.local\bin\gift.cmd`; install.bat says how to put
-that folder on PATH if it is not there yet. The `.sh` functions need `bash`,
-which Git for Windows provides. `uninstall.bat` removes the command again.
+that folder on PATH if it is not there yet. gift's own shell scripts each come with a
+`.bat` beside the `.sh` and Windows runs that one, so they need no `bash`; a
+hook's `run` command and a `.sh` of your own in `.gift/` still do, and Git for
+Windows provides it. `uninstall.bat` removes the command again.
 
 Update  
 Run the same one-liner again. `config.json`, `hooks.json` and the logs are

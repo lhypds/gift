@@ -29,6 +29,7 @@
     "cli.js",
     "commands",
     "functions/**/*.sh",
+    "functions/**/*.bat",
     "functions/**/*.js",
     "functions/**/config.schema.json",
     "functions/**/README.*",
@@ -42,6 +43,9 @@
     "start.sh",
     "stop.sh",
     "restart.sh",
+    "start.bat",
+    "stop.bat",
+    "restart.bat",
     "README.txt",
     "hooks.example.json",
     "VERSION"

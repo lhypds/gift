@@ -13,35 +13,42 @@ const FUNCTIONS_DIR = path.join(ROOT, 'functions');
  * Entry script names accepted inside a function folder, most specific first.
  * Folder names are hyphenated; a script may spell its own name with underscores
  * (`weekly-prs/weekly_prs.sh`), so both spellings are accepted.
+ *
+ * A shell function comes as a pair — `pull-repos.sh` and `pull-repos.bat` — and
+ * the platform's own shell is tried first: Windows runs the .bat, which needs
+ * no bash, and everywhere else runs the .sh. A .sh with no .bat beside it still
+ * runs on Windows, through the bash on PATH.
  */
-function entryCandidates(name) {
+function entryExtensions(platform = process.platform) {
+    return platform === 'win32' ? ['.bat', '.cmd', '.sh', '.js'] : ['.sh', '.js'];
+}
+
+function entryCandidates(name, platform = process.platform) {
     const underscored = name.replace(/-/g, '_');
     const hyphenated = name.replace(/_/g, '-');
-    const names = [
-        'main.sh',
-        'main.js',
-        `${name}.sh`,
-        `${name}.js`,
-        `${underscored}.sh`,
-        `${underscored}.js`,
-        `${hyphenated}.sh`,
-        `${hyphenated}.js`,
-    ];
+    const names = [];
+    for (const base of ['main', name, underscored, hyphenated]) {
+        for (const ext of entryExtensions(platform)) names.push(`${base}${ext}`);
+    }
     return [...new Set(names)];
 }
 
-function findEntry(dir, name) {
-    for (const candidate of entryCandidates(name)) {
+function findEntry(dir, name, platform = process.platform) {
+    for (const candidate of entryCandidates(name, platform)) {
         const entry = path.join(dir, candidate);
         if (fs.existsSync(entry) && fs.statSync(entry).isFile()) return entry;
     }
 
-    // Fall back to a lone shell script in the folder.
-    const shells = fs
+    // Fall back to a lone shell script in the folder, the platform's own first.
+    const files = fs
         .readdirSync(dir, { withFileTypes: true })
-        .filter((e) => e.isFile() && e.name.endsWith('.sh'))
+        .filter((e) => e.isFile())
         .map((e) => e.name);
-    if (shells.length === 1) return path.join(dir, shells[0]);
+    for (const ext of entryExtensions(platform)) {
+        if (ext === '.js') continue;
+        const shells = files.filter((file) => file.endsWith(ext));
+        if (shells.length === 1) return path.join(dir, shells[0]);
+    }
 
     return null;
 }
@@ -260,4 +267,4 @@ function runnable(cwd = process.cwd()) {
     return found;
 }
 
-module.exports = { ROOT, list, local, nested, home, runnable };
+module.exports = { ROOT, list, local, nested, home, runnable, entryCandidates, findEntry };

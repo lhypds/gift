@@ -11,6 +11,7 @@ Files
 | File                 | Description                                                                |
 |----------------------|-----------------------------------------------------------------------------|
 | `pull-repos.sh`      | Core logic script — run through `gift pull`, or directly from the terminal |
+| `pull-repos.bat`     | The same for Windows, where `gift pull` runs it instead — no bash needed    |
 | `config.schema.json` | The settings this function has, and their defaults — see `functions.pull-repos` in config.json |
 
 

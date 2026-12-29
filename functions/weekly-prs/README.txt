@@ -11,6 +11,7 @@ Files
 | File                 | Description                                                                     |
 |----------------------|---------------------------------------------------------------------------------|
 | `weekly-prs.sh`      | Core logic script — run through `gift weekly-prs`, or from the terminal        |
+| `weekly-prs.bat`     | The same for Windows, where `gift weekly-prs` runs it instead — no bash or jq  |
 | `config.schema.json` | The settings this function has, and their defaults — see `functions.weekly-prs` in config.json |
 
 
@@ -71,3 +72,4 @@ Requirements
 
 - [GitHub CLI (`gh`)](https://cli.github.com/) — must be installed and authenticated
 - [`jq`](https://stedolan.github.io/jq/) — used for JSON parsing and output formatting
+  (not on Windows: `weekly-prs.bat` uses `gh`'s own `--jq`, and PowerShell for the dates)

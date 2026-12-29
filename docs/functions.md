@@ -49,7 +49,11 @@ abbreviated: they run only when typed in full, so `gift de` does not run
 
 A function is a folder under `functions/` holding an entry script, so the ones
 below are what is there rather than a fixed list — drop a folder in and it is on
-the menu. Each has its own README with the full parameters and examples, and its
+the menu. The entry script is a `.js`, or a shell script — and a built-in shell
+function always comes as a pair, `pull-repos.sh` and `pull-repos.bat`: Windows
+runs the `.bat` and everywhere else the `.sh`, so each has to be kept doing what
+the other does. The same goes for the scripts behind `gift serve`, `restart`
+and `stop` — `start.sh`, `restart.sh`, `stop.sh` and a `.bat` of each. Each has its own README with the full parameters and examples, and its
 settings live under `functions.<name>` in `config.json`.
 
 repo-master — `gift repo-master [DIR]`  

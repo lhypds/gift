@@ -26,7 +26,7 @@ const { spawnSync } = require('node:child_process');
 const { ROOT } = require('../functions.js');
 const { ask } = require('./pick.js');
 const { hookLogDirFor, safeHookName } = require('./log.js');
-const { SERVER_DIR } = require('./service.js');
+const { SERVER_DIR, script: serviceScript } = require('./service.js');
 const hookRecord = require('./hook.js');
 const command = require('./command.js');
 const triggers = require('../triggers/index.js');
@@ -141,15 +141,18 @@ function configFile(options) {
 }
 
 /** Restart the PM2 process after hooks.json changes, using the normal start path. */
-function restartServer(run = spawnSync) {
-    const script = path.join(SERVER_DIR, 'start.sh');
-    const result = run('bash', [script], { cwd: SERVER_DIR, stdio: 'inherit' });
+function restartServer(run = spawnSync, platform = process.platform) {
+    // start.bat on Windows, which cmd runs and needs no bash; start.sh elsewhere.
+    const script = serviceScript('start', platform);
+    const windows = platform === 'win32';
+    const shell = windows ? process.env.ComSpec || 'cmd.exe' : 'bash';
+    const result = run(shell, windows ? ['/d', '/c', script] : [script], { cwd: SERVER_DIR, stdio: 'inherit' });
 
     if (result.error) {
-        return { ok: false, message: result.error.code === 'ENOENT' ? 'bash is not installed' : result.error.message };
+        return { ok: false, message: result.error.code === 'ENOENT' ? `${windows ? 'cmd' : 'bash'} is not installed` : result.error.message };
     }
     if (result.status !== 0) {
-        return { ok: false, message: `start.sh exited ${result.status === null ? 'without a status' : result.status}` };
+        return { ok: false, message: `${path.basename(script)} exited ${result.status === null ? 'without a status' : result.status}` };
     }
     return { ok: true };
 }

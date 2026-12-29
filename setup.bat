@@ -44,9 +44,10 @@ if errorlevel 1 exit /b 1
 echo ==^> Checking the tools the functions use
 call :check_tool git "pull-repos, repo-master  (winget install Git.Git)"
 call :check_tool gh "gift create, weekly-prs, repo-master  (winget install GitHub.cli, then gh auth login)"
-call :check_tool jq "weekly-prs  (winget install jqlang.jq)"
-rem The .sh functions run through bash, which Git for Windows provides.
-call :check_tool bash "the .sh functions: pull-repos, weekly-prs  (comes with Git for Windows)"
+call :check_tool pm2 "gift serve, restart, stop  (npm install -g pm2)"
+rem gift's own shell scripts each have a .bat, so bash is only for what the user
+rem brings: a hook's run command, and a .sh in a .gift folder.
+call :check_tool bash "hooks' run commands, and .sh scripts in .gift  (comes with Git for Windows)"
 
 rem The clipboard trigger reads the clipboard through PowerShell.
 where powershell >nul 2>nul
